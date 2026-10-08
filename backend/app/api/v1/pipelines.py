@@ -38,6 +38,7 @@ async def create_pipeline(body: PipelineCreate, db: DbDep):
         body.selected_cwe_ids,
         [f.value for f in body.selected_cve_fields],
         ref=body.ref,
+        deploy=body.deploy,
     )
     return pipeline
 

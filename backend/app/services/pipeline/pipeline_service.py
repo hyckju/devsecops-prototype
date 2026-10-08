@@ -45,6 +45,7 @@ class PipelineService:
         selected_cwe_ids: list[str] | None = None,
         selected_cve_fields: list[str] | None = None,
         ref: str | None = None,
+        deploy: bool = False,
     ) -> Pipeline:
         """
         프로젝트가 없으면 github_url 기준으로 생성하고,
@@ -95,6 +96,7 @@ class PipelineService:
                     selected_cwe_ids=selected_cwe_ids or ["CWE-89"],
                     selected_cve_fields=selected_cve_fields,
                     ref=ref,
+                    deploy=deploy,
                 )
 
         # 백그라운드 세션이 파이프라인 레코드를 확실히 볼 수 있도록 먼저 커밋한다.

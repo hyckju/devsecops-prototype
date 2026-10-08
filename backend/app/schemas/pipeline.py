@@ -23,6 +23,10 @@ class PipelineCreate(BaseModel):
         # git 옵션으로 해석되지 않도록 '-'로 시작 금지, ref 이름에 쓰이는 문자만 허용
         pattern=r"^[A-Za-z0-9._/][A-Za-z0-9._/-]*$",
     )
+    deploy: bool = Field(
+        default=False,
+        description="CI(설치·테스트·빌드)와 보안 게이트를 통과하면 이 PC에 앱을 배포한다 (파이썬 FastAPI·Flask).",
+    )
     selected_cwe_ids: list[str] = [
         "CWE-89",   # SQL Injection
         "CWE-79",   # XSS

@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     # GitHub 액션은 대상 저장소에 자체 CI가 있으므로 action.yml에서 끈다.
     CI_STEPS_ENABLED: bool = True
 
+    # CD: 검사를 통과한 파이썬 웹 앱을 이 PC에 배포 (요청에 deploy=true일 때만)
+    DEPLOY_DIR: str = str(BACKEND_DIR / "deployments")
+    DEPLOY_PORT_START: int = 9000
+    DEPLOY_BLOCK_SEVERITY: str = "high"  # 이 심각도 이상 취약점이 있으면 배포 차단 (none이면 차단 안 함)
+
     # Semgrep
     SEMGREP_BINARY: str = "semgrep"
     SEMGREP_TIMEOUT: int = 300  # seconds

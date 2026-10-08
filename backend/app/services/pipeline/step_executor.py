@@ -201,6 +201,10 @@ class StepExecutor:
                 error="Build step skipped.",
             )
 
+        if step_type == StepType.DEPLOY:
+            from app.services.pipeline.steps.deploy_step import DeployStep
+            return await DeployStep().run(context)
+
         if step_type == StepType.REPORT:
             from app.services.pipeline.steps.report_step import ReportStep
             return await ReportStep().run(

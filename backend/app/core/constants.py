@@ -15,6 +15,7 @@ class StepType(str, Enum):
     TEST = "test"
     SECURITY_SCAN = "security_scan"
     BUILD = "build"
+    DEPLOY = "deploy"
     REPORT = "report"
 
 

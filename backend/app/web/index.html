@@ -62,8 +62,8 @@ input[type=url], input[type=number], select { width: 100%; padding: 8px 9px; bor
 .headline { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
 .headline h2 { margin: 0; font-size: 16px; word-break: break-all; }
 .meta { color: var(--muted); font-size: 13px; }
-.steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-@media (max-width: 1100px) { .steps { grid-template-columns: repeat(3, 1fr); } }
+.steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+@media (max-width: 1100px) { .steps { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 520px) { .steps { grid-template-columns: repeat(2, 1fr); } }
 .steps li { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; background: var(--bg); }
 .steps li .n { font-weight: 700; font-size: 13px; color: var(--text); }
@@ -94,12 +94,16 @@ pre.report { max-height: 520px; overflow: auto; white-space: pre; }
 .note { background: var(--warn-soft); border-radius: 6px; padding: 8px 10px; font-size: 12px; color: var(--text); margin-bottom: 10px; }
 a { color: var(--accent); }
 .hidden { display: none !important; }
+.deployed { margin-top: 10px; background: var(--ok-soft); border: 1px solid var(--ok); border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+.deps { list-style: none; margin: 0; padding: 0; }
+.deps li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.deps li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body>
 <header>
   <h1>🔒 DevSecOps 보안 파이프라인</h1>
-  <p>GitHub 저장소 → Clone · Install · Test · Security Scan(Semgrep + NVD) · Build · Report</p>
+  <p>GitHub 저장소 → Clone · Install · Test · Security Scan(Semgrep + NVD) · Build · Deploy · Report</p>
   <a href="/docs" target="_blank" rel="noopener">API 문서 (/docs)</a>
 </header>
 <main>
@@ -119,8 +123,16 @@ a { color: var(--accent); }
       <label class="f">리포트에 표시할 CVE 정보 <span id="field-count"></span></label>
       <div class="checks" id="fields"></div>
 
+      <label class="f">배포 (CD)</label>
+      <div class="checks"><label><input type="checkbox" id="deploy" checked> 테스트·보안 검사를 통과하면 이 PC에 배포 <span class="meta" style="font-size:11px">(파이썬 FastAPI·Flask, high 이상 취약점이 있으면 차단)</span></label></div>
+
       <button class="btn primary block" id="start" type="button" style="margin-top:14px">▶ 파이프라인 시작</button>
       <div class="status" id="start-status"></div>
+    </section>
+
+    <section class="panel">
+      <h2>배포된 앱</h2>
+      <ul class="deps" id="deployments"><li class="meta">없음</li></ul>
     </section>
 
     <section class="panel">
@@ -145,6 +157,7 @@ a { color: var(--accent); }
       </div>
       <ol class="steps" id="d-steps"></ol>
       <div class="stepErr hidden" id="d-error"></div>
+      <div class="deployed hidden" id="d-deployed"></div>
     </section>
 
     <div class="stats hidden" id="stats"></div>
@@ -203,8 +216,8 @@ const FIELDS = [
   ["cpe_list", "영향받는 제품 (CPE)", false],
 ];
 const CWE_LABEL = Object.fromEntries(CWES.map(([id, l]) => [id, l]));
-const STEP_LABEL = { clone: "저장소 가져오기", install: "의존성 설치", test: "테스트", security_scan: "보안 검사", build: "빌드", report: "리포트 생성" };
-const STEP_ORDER = ["clone", "install", "test", "security_scan", "build", "report"];
+const STEP_LABEL = { clone: "저장소 가져오기", install: "의존성 설치", test: "테스트", security_scan: "보안 검사", build: "빌드", deploy: "배포", report: "리포트 생성" };
+const STEP_ORDER = ["clone", "install", "test", "security_scan", "build", "deploy", "report"];
 const STATUS_KO = { pending: "대기", running: "진행 중", success: "완료", failed: "실패", cancelled: "취소", skipped: "건너뜀" };
 const SEVS = ["critical", "high", "medium", "low", "info"];
 
@@ -259,7 +272,7 @@ $("start").onclick = async () => {
   if (!fields.length) { st.textContent = "CVE 표시 항목을 1개 이상 선택하세요."; return; }
   $("start").disabled = true; st.className = "status"; st.textContent = "파이프라인을 만드는 중…";
   try {
-    const p = await api("/pipelines/", { github_url: url, selected_cwe_ids: cwes, selected_cve_fields: fields });
+    const p = await api("/pipelines/", { github_url: url, selected_cwe_ids: cwes, selected_cve_fields: fields, deploy: $("deploy").checked });
     st.textContent = "";
     await loadHistory();
     openPipeline(p.id);
@@ -267,8 +280,26 @@ $("start").onclick = async () => {
   finally { $("start").disabled = false; }
 };
 
+// ---------------- 배포 ----------------
+async function loadDeployments() {
+  let deps;
+  try { deps = await api("/deployments/"); } catch { return; }
+  const ul = $("deployments");
+  if (!deps.length) { ul.replaceChildren(el("li", { class: "meta" }, "없음")); return; }
+  ul.replaceChildren(...deps.map((d) => el("li", {},
+    el("span", { class: `badge st-${d.running ? "success" : "failed"}` }, d.running ? "실행 중" : "중지됨"),
+    el("span", { class: "nm", title: d.github_url }, d.key.replace("__", "/")),
+    d.running ? el("a", { href: d.url, target: "_blank", rel: "noopener" }, `:${d.port}`) : null,
+    el("button", { class: "btn", type: "button", onclick: async () => {
+      if (!confirm(`${d.key.replace("__", "/")} 배포를 중지할까요?`)) return;
+      await fetch(`${API}/deployments/${encodeURIComponent(d.key)}`, { method: "DELETE" });
+      loadDeployments();
+    } }, "중지"))));
+}
+
 // ---------------- 기록 ----------------
 async function loadHistory() {
+  loadDeployments();
   const [pipes, projects] = await Promise.all([api("/pipelines/"), api("/projects/")]);
   state.projects = Object.fromEntries(projects.map((p) => [p.id, p]));
   pipes.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
@@ -333,7 +364,7 @@ function renderPipeline(p) {
     let cls = "pending", label = "대기", d = "";
     if (s) { cls = s.status; label = STATUS_KO[s.status] || s.status; d = fmtSecs(secs(s.started_at, s.finished_at)); }
     else if (i === runningIdx) { cls = "running"; label = "진행 중…"; }
-    else if (p.status === "failed") { label = "-"; }
+    else if (p.status === "failed" || (t === "deploy" && !(p.status === "running" || p.status === "pending"))) { label = "-"; }
     const title = s ? (s.error || s.log || "") : "";
     return el("li", { class: cls, title }, el("div", { class: "n" }, `${i + 1}. ${STEP_LABEL[t]}`), el("div", { class: `s st-${cls}` }, label), d ? el("div", { class: "d" }, d) : null);
   }));
@@ -341,6 +372,13 @@ function renderPipeline(p) {
   const err = $("d-error");
   if (failed.length) { err.classList.remove("hidden"); err.textContent = failed.map((s) => `[${STEP_LABEL[s.type] || s.type}] ${s.error || s.log}`).join("\n"); }
   else err.classList.add("hidden");
+
+  const dep = byType.deploy, box = $("d-deployed");
+  if (dep && dep.status === "success" && dep.metadata?.url) {
+    box.classList.remove("hidden");
+    box.replaceChildren("🚀 배포됨: ", el("a", { href: dep.metadata.url, target: "_blank", rel: "noopener" }, dep.metadata.url),
+      el("span", { class: "meta" }, `  (${dep.metadata.entry})`));
+  } else box.classList.add("hidden");
 
   const report = byType.report;
   if (report && report.metadata) {

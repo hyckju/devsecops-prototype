@@ -48,6 +48,7 @@ _STEP_LABELS = {
     StepType.TEST:          "Run Tests",
     StepType.SECURITY_SCAN: "Security Scan",
     StepType.BUILD:         "Build Artifact",
+    StepType.DEPLOY:        "Deploy (local)",
     StepType.REPORT:        "Generate Report",
 }
 _TOTAL_STEPS = len(_STEP_LABELS)
@@ -126,6 +127,7 @@ class PipelineRunner:
         selected_cwe_ids: list[str] | None = None,
         selected_cve_fields: list[str] | None = None,
         ref: str | None = None,
+        deploy: bool = False,
     ) -> None:
         pipeline = await self._fetch_pipeline(pipeline_id, db)
         if pipeline is None:
@@ -227,12 +229,19 @@ class PipelineRunner:
                     pipeline_id,
                 )
 
-            # ── 6. Report ─────────────────────────────────────────────────
+            # ── 6. Deploy (CD) — 요청한 경우에만, CI·보안 게이트 통과 시 ────────
+            if deploy:
+                context["commit_sha"] = pipeline.commit_sha
+                deploy_result = await self._run_step(StepType.DEPLOY, context, pipeline, db, step_index=6)
+                if deploy_result.status == StepStatus.FAILED:
+                    final_status = PipelineStatus.FAILED
+
+            # ── 7. Report ─────────────────────────────────────────────────
             context["step_results"] = [
                 sr.to_dict() for sr in context.get("_step_result_objects", [])
             ]
             context["pipeline_elapsed"] = time.monotonic() - _start_time
-            report_result = await self._run_step(StepType.REPORT, context, pipeline, db, step_index=6)
+            report_result = await self._run_step(StepType.REPORT, context, pipeline, db, step_index=7)
 
             # 리포트 텍스트 콘솔 출력
             report_text: str = report_result.metadata.get("report_text", "") if report_result.metadata else ""
