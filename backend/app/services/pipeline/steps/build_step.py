@@ -45,6 +45,7 @@ class BuildStep:
         package_manager: str,
         install_status: str = "pending",
         test_status: str = "pending",
+        python_executable: str = "python",
     ) -> StepResult:
         started_at = datetime.now(tz=timezone.utc)
 
@@ -59,7 +60,7 @@ class BuildStep:
 
         # install_status가 SUCCESS가 아니어도 빌드 시도
 
-        cmd, skip_reason = self._resolve_command(repo_path, language, package_manager)
+        cmd, skip_reason = self._resolve_command(repo_path, language, package_manager, python_executable)
         if skip_reason:
             logger.info("BuildStep SKIPPED: %s", skip_reason)
             return StepResult(
@@ -99,6 +100,7 @@ class BuildStep:
         repo_path: str,
         language: str,
         package_manager: str,
+        python_executable: str = "python",
     ) -> tuple[list[str], str]:
         if language == "node":
             pkg_json_path = os.path.join(repo_path, "package.json")
@@ -143,7 +145,7 @@ class BuildStep:
 
         if language == "python":
             if os.path.isfile(os.path.join(repo_path, "pyproject.toml")) or os.path.isfile(os.path.join(repo_path, "setup.py")):
-                return ["python", "-m", "build"], ""
+                return [python_executable, "-m", "build"], ""
             return [], "No pyproject.toml/setup.py found; skipping python build"
 
         return [], f"Build for language '{language}' is not configured; skipping"

@@ -190,10 +190,14 @@ class PipelineRunner:
             # install 실패해도 보안 분석은 계속 진행
             install_result = await self._run_step(StepType.INSTALL, context, pipeline, db, step_index=2)
             context["install_status"] = install_result.status.value
+            if install_result.status == StepStatus.FAILED:
+                final_status = PipelineStatus.FAILED  # 보안 검사·리포트는 계속 진행
 
             # ── 3. Test ───────────────────────────────────────────────────
             test_result = await self._run_step(StepType.TEST, context, pipeline, db, step_index=3)
             context["test_status"] = test_result.status.value
+            if test_result.status == StepStatus.FAILED:
+                final_status = PipelineStatus.FAILED  # 테스트 실패도 CI 실패로 본다
 
             # cve_service와 db를 context에 넣어 SecurityScanStep이 CWE별로 직접 조회
             context["cve_service"] = self._cve_service

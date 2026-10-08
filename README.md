@@ -29,7 +29,9 @@ python -m venv .venv
 3. 리포트에 표시할 CVE 정보 1~4개 선택 — CVE ID · CWE · CVSS · 설명 · KEV · CPE
 4. 파이프라인 6단계가 백그라운드로 실행되고, 화면에서 단계별 진행을 실시간으로 확인
    `Clone → Install → Test → Security Scan → Build → Report`
-   (원본 설정대로 Install · Test · Build 는 **건너뜀** — 대상 저장소 코드를 실행하지 않음)
+   웹 화면에서는 Install · Test · Build 도 실제로 실행합니다. 파이썬 저장소는 검사마다 작업 폴더 안에 만든 격리 가상환경(`.ci-venv`)에
+   의존성과 pytest·build를 설치해 테스트와 빌드를 돌리므로 서버 환경은 건드리지 않습니다. 설치나 테스트가 실패하면 파이프라인이 `failed`로 끝납니다(보안 검사·리포트는 계속 진행).
+   ⚠️ 대상 저장소의 코드(설치 스크립트·테스트)가 이 PC에서 실행되므로 믿을 수 있는 저장소만 검사하세요. 끄려면 `backend/.env`에 `CI_STEPS_ENABLED=false`.
 5. 결과: 심각도 요약, CWE별 검사 결과, 취약점 목록(심각도·CWE·최소 CVSS·KEV 필터, 정렬), 텍스트 리포트 복사/다운로드
 
 보안 검사 단계는 CWE마다 **NVD CVE 조회 → Semgrep 룰팩 스캔 → CVE 매핑(CVSS로 심각도 결정) → (키가 있으면) Claude 수정 제안** 순서로 진행합니다.

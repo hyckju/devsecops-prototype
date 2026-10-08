@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # Pipeline workspace (where cloned repos are stored)
     WORKSPACE_DIR: str = "/tmp/mirae_naeil_workspace"
 
+    # CI 단계(의존성 설치·테스트·빌드) 실행 여부. 웹 화면 기본값은 켜짐.
+    # GitHub 액션은 대상 저장소에 자체 CI가 있으므로 action.yml에서 끈다.
+    CI_STEPS_ENABLED: bool = True
+
     # Semgrep
     SEMGREP_BINARY: str = "semgrep"
     SEMGREP_TIMEOUT: int = 300  # seconds

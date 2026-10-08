@@ -87,6 +87,8 @@ runs:
         NVD_API_KEY: ${{ inputs.nvd-api-key }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         PYTHONUTF8: "1"
+        # 대상 저장소는 자체 CI가 있으므로 액션에서는 설치·테스트·빌드를 건너뛰고 보안 검사만 한다
+        CI_STEPS_ENABLED: "false"
       run: |
         nohup python -m uvicorn app.main:app --app-dir "$GITHUB_ACTION_PATH/backend" \
           --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/devsecops-server.log" 2>&1 &

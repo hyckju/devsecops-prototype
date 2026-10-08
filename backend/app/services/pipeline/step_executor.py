@@ -109,6 +109,42 @@ class StepExecutor:
     # 내부 디스패치 메서드
     # ------------------------------------------------------------------
 
+    async def _dispatch_ci_step(self, step_type: StepType, context: dict) -> StepResult:
+        """의존성 설치·테스트·빌드 스텝을 실제로 실행한다."""
+        from app.services.pipeline.python_env import python_for
+
+        repo_path = context.get("repo_path", "")
+        language = context.get("language", "unknown")
+        package_manager = context.get("package_manager", "unknown")
+        workspace_dir = context.get("workspace_dir") or None
+
+        if step_type == StepType.INSTALL:
+            from app.services.pipeline.steps.install_step import InstallStep
+            return await InstallStep().run(
+                repo_path=repo_path,
+                language=language,
+                package_manager=package_manager,
+                workspace_dir=workspace_dir,
+            )
+
+        if step_type == StepType.TEST:
+            from app.services.pipeline.steps.test_step import TestStep
+            return await TestStep().run(
+                repo_path=repo_path,
+                language=language,
+                python_executable=python_for(workspace_dir),
+            )
+
+        from app.services.pipeline.steps.build_step import BuildStep
+        return await BuildStep().run(
+            repo_path=repo_path,
+            language=language,
+            package_manager=package_manager,
+            install_status=context.get("install_status", "pending"),
+            test_status=context.get("test_status", "pending"),
+            python_executable=python_for(workspace_dir),
+        )
+
     async def _dispatch(self, step_type: StepType, context: dict) -> StepResult:
         """step_type에 따라 알맞은 스텝 클래스를 인스턴스화하고 실행한다."""
         if step_type == StepType.CLONE:
@@ -120,8 +156,13 @@ class StepExecutor:
                 ref=context.get("ref"),
             )
 
+        if step_type in (StepType.INSTALL, StepType.TEST, StepType.BUILD):
+            from app.core.config import settings
+            if settings.CI_STEPS_ENABLED:
+                return await self._dispatch_ci_step(step_type, context)
+
         if step_type == StepType.INSTALL:
-            # 디펜던시 설치 건너뜀
+            # CI 단계 비활성화(CI_STEPS_ENABLED=false) 시 건너뜀
             return StepResult(
                 type=step_type.value,
                 status=StepStatus.SKIPPED,

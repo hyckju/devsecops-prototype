@@ -14,8 +14,11 @@ logger = logging.getLogger(__name__)
 
 _STEP_TYPE = "install"
 
-# subprocess 실행 타임아웃 (초)
-_TIMEOUT = 60
+# subprocess 실행 타임아웃 (초) — 의존성 다운로드를 고려해 넉넉히 잡는다
+_TIMEOUT = 600
+
+# 테스트·빌드 스텝이 가상환경 안에서 바로 돌 수 있도록 함께 설치하는 도구
+_PYTHON_CI_TOOLS = ["pytest", "build"]
 
 
 def _run(cmd: list[str], cwd: str) -> tuple[int, str]:
@@ -44,9 +47,13 @@ class InstallStep:
         repo_path: str,
         language: str,
         package_manager: str,
+        workspace_dir: str | None = None,
     ) -> StepResult:
         """
         저장소의 의존성을 설치한다.
+
+        python 저장소이고 workspace_dir가 주어지면 서버 환경 대신 작업 폴더 안의
+        격리 가상환경에 설치한다 (``python_env`` 참고).
 
         지원:
         - python + pip:    ``pip install -r requirements.txt``
@@ -92,6 +99,9 @@ class InstallStep:
                 finished_at=datetime.now(tz=timezone.utc),
                 error=f"repo_path does not exist: {repo_path!r}",
             )
+
+        if language == "python" and workspace_dir:
+            return self._install_python_venv(repo_path, workspace_dir, started_at)
 
         cmd, skip_reason = self._resolve_command(
             repo_path, language, package_manager
@@ -145,10 +155,9 @@ class InstallStep:
 
         finished_at = datetime.now(tz=timezone.utc)
 
-        if returncode != 0:
-            logger.warning(
-                "InstallStep SKIPPED (exit %d): %s", returncode, output[:500]
-            )
+        if returncode == -1 and output.startswith("Executable not found:"):
+            # 이 언어의 도구가 서버에 설치돼 있지 않음 — 저장소 문제가 아니므로 건너뜀
+            logger.warning("InstallStep SKIPPED: %s", output)
             return StepResult(
                 type=_STEP_TYPE,
                 status=StepStatus.SKIPPED,
@@ -156,6 +165,17 @@ class InstallStep:
                 started_at=started_at,
                 finished_at=finished_at,
                 error=f"Install command skipped with code {returncode}",
+            )
+
+        if returncode != 0:
+            logger.warning("InstallStep FAILED (exit %d): %s", returncode, output[:500])
+            return StepResult(
+                type=_STEP_TYPE,
+                status=StepStatus.FAILED,
+                log=output,
+                started_at=started_at,
+                finished_at=finished_at,
+                error=f"Install command exited with code {returncode}",
             )
 
         logger.info("InstallStep succeeded")
@@ -170,6 +190,57 @@ class InstallStep:
     # ------------------------------------------------------------------
     # 내부 헬퍼
     # ------------------------------------------------------------------
+
+    def _install_python_venv(
+        self, repo_path: str, workspace_dir: str, started_at: datetime
+    ) -> StepResult:
+        """작업 폴더에 가상환경을 만들고 저장소 의존성과 테스트·빌드 도구를 설치한다."""
+        from app.services.pipeline.python_env import create_venv_cmd, venv_python
+
+        logs: list[str] = []
+
+        def _fail(error: str) -> StepResult:
+            return StepResult(
+                type=_STEP_TYPE,
+                status=StepStatus.FAILED,
+                log="\n".join(logs),
+                started_at=started_at,
+                finished_at=datetime.now(tz=timezone.utc),
+                error=error,
+            )
+
+        code, out = _run(create_venv_cmd(workspace_dir), cwd=repo_path)
+        logs.append(f"$ python -m venv .ci-venv\n{out}".strip())
+        if code != 0:
+            return _fail(f"Failed to create virtualenv (exit {code})")
+
+        py = venv_python(workspace_dir)
+        if os.path.isfile(os.path.join(repo_path, "requirements.txt")):
+            targets = ["-r", "requirements.txt"]
+        elif os.path.isfile(os.path.join(repo_path, "pyproject.toml")) or os.path.isfile(
+            os.path.join(repo_path, "setup.py")
+        ):
+            targets = ["."]
+        else:
+            targets = []
+
+        cmd = [py, "-m", "pip", "install", "-q", "--disable-pip-version-check", *targets, *_PYTHON_CI_TOOLS]
+        logger.info("InstallStep: running %s in %s", cmd, repo_path)
+        code, out = _run(cmd, cwd=repo_path)
+        shown = " ".join(["pip install", *targets, *_PYTHON_CI_TOOLS])
+        logs.append(f"$ {shown}\n{out}".strip())
+        if code != 0:
+            return _fail(f"pip install exited with code {code}")
+
+        note = "" if targets else "\n(requirements.txt/pyproject.toml 없음 — 테스트·빌드 도구만 설치)"
+        return StepResult(
+            type=_STEP_TYPE,
+            status=StepStatus.SUCCESS,
+            log="\n".join(logs) + note,
+            started_at=started_at,
+            finished_at=datetime.now(tz=timezone.utc),
+            metadata={"python": py},
+        )
 
     def _resolve_command(
         self,

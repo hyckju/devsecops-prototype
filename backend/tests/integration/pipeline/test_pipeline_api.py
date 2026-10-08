@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.constants import StepStatus, StepType
 from app.main import app
 from app.services.pipeline import step_executor
@@ -36,6 +37,7 @@ def _fake_execute_factory(repo_path):
 def test_pipeline_runs_to_completion_and_exposes_results(tmp_path, monkeypatch):
     (tmp_path / "app.py").write_text("print(1)\n")
     monkeypatch.setattr(step_executor.StepExecutor, "execute", _fake_execute_factory(tmp_path))
+    monkeypatch.setattr(settings, "CI_STEPS_ENABLED", False)  # 액션 모드: 설치·테스트·빌드 건너뜀
 
     with TestClient(app) as client:
         res = client.post("/api/v1/pipelines/", json={
@@ -54,7 +56,7 @@ def test_pipeline_runs_to_completion_and_exposes_results(tmp_path, monkeypatch):
             time.sleep(0.1)
         assert detail["status"] == "success", detail
         assert [s["type"] for s in detail["steps"]] == ["clone", "install", "test", "security_scan", "build", "report"]
-        assert [s["status"] for s in detail["steps"]][1:3] == ["skipped", "skipped"]  # 원본: install/test/build 건너뜀
+        assert [s["status"] for s in detail["steps"]][1:3] == ["skipped", "skipped"]  # CI 단계 비활성화 시 install/test 건너뜀
         assert detail["branch"] == "main"
 
         report = detail["steps"][-1]["metadata"]

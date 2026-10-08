@@ -96,11 +96,12 @@ class TestStep:
         self,
         repo_path: str,
         language: str,
+        python_executable: str = "python",
     ) -> StepResult:
         """
         언어에 맞는 테스트 명령을 실행한다.
 
-        - python: ``pytest --tb=short -q`` (pytest 없으면 SKIPPED)
+        - python: ``pytest --tb=short`` (pytest 없으면 SKIPPED)
         - node:   ``npm test``             (test 스크립트 없으면 SKIPPED)
         - 그 외:  SKIPPED
 
@@ -131,7 +132,7 @@ class TestStep:
             )
 
         if language == "python":
-            return await self._run_pytest(repo_path, started_at)
+            return await self._run_pytest(repo_path, started_at, python_executable)
 
         if language == "node":
             return await self._run_npm_test(repo_path, started_at)
@@ -200,12 +201,12 @@ class TestStep:
     # ------------------------------------------------------------------
 
     async def _run_pytest(
-        self, repo_path: str, started_at: datetime
+        self, repo_path: str, started_at: datetime, python_executable: str = "python"
     ) -> StepResult:
         """pytest를 실행한다. pytest가 설치되어 있지 않으면 SKIPPED."""
         # pytest 실행 가능 여부 확인
         check = run_cmd(
-            ["python", "-m", "pytest", "--version"],
+            [python_executable, "-m", "pytest", "--version"],
             capture_output=True,
             text=True,
         )
@@ -222,7 +223,8 @@ class TestStep:
 
         logger.info("TestStep: running pytest in %s", repo_path)
         returncode, output = _run(
-            ["python", "-m", "pytest", "--tb=short", "-q"], cwd=repo_path
+            # -q는 붙이지 않는다: 저장소 설정(addopts = "-q")과 겹치면 -qq가 되어 "N passed" 요약이 사라진다
+            [python_executable, "-m", "pytest", "--tb=short"], cwd=repo_path
         )
         finished_at = datetime.now(tz=timezone.utc)
 
