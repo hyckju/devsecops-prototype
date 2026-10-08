@@ -148,11 +148,15 @@ class SemgrepRunner:
         for pattern in _DEFAULT_EXCLUDES:
             cmd.extend(["--exclude", pattern])
 
-        cmd.append(repo_path)
+        # 저장소 안에서 "." 을 대상으로 실행한다. 절대 경로를 넘기면 --exclude 패턴이
+        # 저장소 바깥 경로(/tmp/pipeline_xxx 의 "tmp" 등)에도 걸려 0개 파일만 스캔된다.
+        repo_abs = os.path.abspath(repo_path)
+        cmd.append(".")
 
         if rules:
             for rule in rules:
-                cmd.extend(["--config", rule])
+                # 로컬 룰 파일은 cwd가 바뀌어도 찾을 수 있도록 절대 경로로 넘긴다.
+                cmd.extend(["--config", os.path.abspath(rule) if os.path.exists(rule) else rule])
         else:
             cmd.extend(["--config", "auto"])
 
@@ -175,6 +179,7 @@ class SemgrepRunner:
                     text=True,
                     timeout=timeout,
                     env=env,
+                    cwd=repo_abs,
                 )
 
             logger.info(
@@ -221,6 +226,11 @@ class SemgrepRunner:
                         "(non-code files like Dockerfile, HTML, etc.)",
                         len(parse_errors),
                     )
+
+            # 상대 경로로 나온 결과를 기존처럼 절대 경로로 되돌린다 (코드 스니펫 읽기 등에서 사용).
+            for item in parsed.get("results", []) + errors:
+                if isinstance(item, dict) and item.get("path") and not os.path.isabs(item["path"]):
+                    item["path"] = os.path.join(repo_abs, item["path"])
 
             results = parsed.get("results", [])
             scanned = ((parsed.get("paths") or {}).get("scanned") or [])
