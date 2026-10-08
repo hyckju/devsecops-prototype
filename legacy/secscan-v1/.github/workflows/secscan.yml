@@ -1,0 +1,87 @@
+# SecScan CI/CD 보안 게이트
+# - PR: 변경 파일만 선택적 분석 → PR 코멘트 + SARIF(Code Scanning) + high 이상이면 머지 차단
+# - 스캐너 코어는 표준 라이브러리만 사용하므로 추가 설치 없이 실행된다.
+name: secscan
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  security-scan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # base...HEAD diff 계산용
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # NVD/KEV 조회 결과 캐시 (TTL 24h는 스캐너가 판단)
+      - uses: actions/cache@v4
+        with:
+          path: .secscan-cache
+          key: secscan-intel-${{ github.run_id }}
+          restore-keys: secscan-intel-
+
+      - name: SecScan (선택적 분석)
+        id: scan
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set +e
+          python -m secscan scan . --diff-base "origin/$BASE_REF" \
+            --exclude demo --exclude tests \
+            --fail-on high \
+            --markdown reports/secscan.md --sarif reports/secscan.sarif --json reports/secscan.json
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+
+      - name: PR 코멘트 작성/갱신
+        # 포크 PR은 토큰이 읽기 전용이라 코멘트를 생략한다.
+        if: always() && hashFiles('reports/secscan.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR_NUMBER" --body-file reports/secscan.md --edit-last --create-if-none
+
+      - name: SARIF 업로드 (Code Scanning)
+        if: always() && hashFiles('reports/secscan.sarif') != ''
+        continue-on-error: true # 저장소에 Code Scanning이 꺼져 있어도 게이트는 계속
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: reports/secscan.sarif
+          category: secscan
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: secscan-reports
+          path: reports/
+
+      - name: 보안 게이트
+        if: steps.scan.outputs.exit != '0'
+        run: |
+          echo "SecScan 게이트 실패 (exit=${{ steps.scan.outputs.exit }}): 1=취약점 차단, 2=실행 오류"
+          exit 1

@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecScan 보안 검사</title>
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --text: #1c2330; --muted: #5d6778; --border: #dde2ea; --hover: #eef1f6;
+  --accent: #2f5bd3; --accent-soft: #e8eefc; --accent-text: #ffffff;
+  --crit: #c62828; --high: #d9600f; --med: #a07800; --low: #2f7ab8; --ok: #1f8a4c;
+  --crit-soft: #fdecec; --ok-soft: #e8f6ee; --code-bg: #f0f2f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10141a; --panel: #181e27; --text: #e4e8ef; --muted: #98a2b3; --border: #2b3340; --hover: #202834;
+    --accent: #7393f2; --accent-soft: #1f2a44; --accent-text: #0d1117;
+    --crit: #ff6b6b; --high: #ff9a4d; --med: #e6c34d; --low: #6fb3ea; --ok: #4fc47f;
+    --crit-soft: #3a1d20; --ok-soft: #173024; --code-bg: #222935;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+header { padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 17px; }
+header p { margin: 0; color: var(--muted); font-size: 13px; }
+main { display: grid; grid-template-columns: minmax(340px, 420px) 1fr; gap: 16px; padding: 16px 24px; max-width: 1500px; margin: 0 auto; align-items: start; }
+@media (max-width: 960px) { main { grid-template-columns: 1fr; padding: 16px; } }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.panel h2 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.step { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-size: 12px; align-items: center; justify-content: center; flex: none; }
+label.f { display: block; font-weight: 600; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+input[type=text], input[type=url], select, textarea { width: 100%; padding: 8px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+textarea { font-family: ui-monospace, Consolas, monospace; font-size: 12px; min-height: 180px; resize: vertical; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 12px; overflow-x: auto; }
+.tabs button { border: 0; background: none; color: var(--muted); padding: 8px 10px; font: inherit; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+.drop { border: 2px dashed var(--border); border-radius: 10px; padding: 22px 12px; text-align: center; color: var(--muted); transition: .15s; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.drop strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 4px 8px; }
+.btn.block { width: 100%; }
+.btn:disabled { opacity: .5; cursor: wait; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row > * { flex: 1; }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+.sources { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.sources li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.sources li:hover { background: var(--hover); }
+.sources li.on { border-color: var(--accent); background: var(--accent-soft); }
+.sources .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sources .ct { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { flex: 1; border: 0; background: transparent; color: var(--text); padding: 8px; cursor: pointer; font: inherit; }
+.seg button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.files { border: 1px solid var(--border); border-radius: 6px; max-height: 300px; overflow-y: auto; margin-top: 8px; }
+.files label { display: flex; gap: 8px; align-items: center; padding: 4px 8px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; cursor: pointer; word-break: break-all; }
+.files label:hover { background: var(--hover); }
+.files .dir { color: var(--muted); }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 8px 0 0; cursor: pointer; }
+.status { font-size: 13px; margin-top: 10px; min-height: 1em; }
+.status.err { color: var(--crit); white-space: pre-wrap; }
+.status.ok { color: var(--ok); }
+.placeholder { color: var(--muted); text-align: center; padding: 48px 16px; }
+.placeholder strong { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+.gate { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.gate.pass { background: var(--ok-soft); border-color: var(--ok); } .gate.fail { background: var(--crit-soft); border-color: var(--crit); }
+.gate .verdict { font-size: 18px; font-weight: 700; }
+.gate.pass .verdict { color: var(--ok); } .gate.fail .verdict { color: var(--crit); }
+.meta { color: var(--muted); font-size: 13px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+@media (max-width: 600px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+.stat { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--panel); cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.stat:hover { background: var(--hover); }
+.stat.on { outline: 2px solid var(--accent); }
+.stat .n { font-size: 24px; font-weight: 700; }
+.stat .l { font-size: 12px; color: var(--muted); }
+.sev-critical { color: var(--crit); } .sev-high { color: var(--high); } .sev-medium { color: var(--med); } .sev-low { color: var(--low); }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; border: 1px solid currentColor; white-space: nowrap; }
+.toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.toolbar .row { flex: none; }
+.toolbar .row > * { flex: none; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+tr.finding { cursor: pointer; } tr.finding:hover td { background: var(--hover); }
+td.loc { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+tr.detail td { background: var(--bg); }
+pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; margin: 6px 0; white-space: pre-wrap; word-break: break-word; }
+.esc { color: var(--high); font-size: 12px; margin: 4px 0; }
+.remed { white-space: pre-wrap; font-size: 13px; }
+.bars { display: flex; flex-direction: column; gap: 10px; }
+.bar { display: grid; grid-template-columns: 90px 1fr 100px; gap: 8px; align-items: center; font-size: 13px; }
+.bar .track { background: var(--bg); border-radius: 4px; height: 18px; overflow: hidden; border: 1px solid var(--border); }
+.bar .fill { height: 100%; background: var(--accent); }
+.bar .fill.full { background: var(--muted); }
+.intel { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.intel .card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.intel .card h3 { margin: 0 0 6px; font-size: 13px; }
+a { color: var(--accent); }
+.hist { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.hist li { cursor: pointer; padding: 5px 4px; border-radius: 4px; }
+.hist li:hover { background: var(--hover); }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔒 SecScan 보안 검사</h1>
+  <p>실시간 CVE 반영 · 선택적 분석 · SQL 인젝션 / XSS / 경로 조작 / 명령어 인젝션 / 하드코딩 자격증명</p>
+</header>
+<main>
+  <div class="col">
+    <!-- 1. 코드 가져오기 -->
+    <section class="panel">
+      <h2><span class="step">1</span>검사할 코드 가져오기</h2>
+      <div class="tabs" role="tablist">
+        <button data-tab="upload" class="on">📁 폴더·ZIP</button>
+        <button data-tab="git">🔗 Git 저장소</button>
+        <button data-tab="paste">📝 코드 붙여넣기</button>
+        <button data-tab="demo">🧪 데모</button>
+      </div>
+
+      <div data-pane="upload">
+        <div class="drop" id="drop">
+          <strong>폴더나 ZIP 파일을 여기에 끌어다 놓으세요</strong>
+          <span>또는</span>
+          <div class="row" style="margin-top:10px">
+            <button class="btn" id="btn-folder" type="button">폴더 선택</button>
+            <button class="btn" id="btn-zip" type="button">ZIP 선택</button>
+            <button class="btn" id="btn-files" type="button">파일 선택</button>
+          </div>
+        </div>
+        <input type="file" id="pick-folder" webkitdirectory multiple hidden>
+        <input type="file" id="pick-zip" accept=".zip" hidden>
+        <input type="file" id="pick-files" multiple hidden>
+        <p class="hint">코드 파일(.py .js .ts .java)과 설정 파일(.env .yml .json …)만 올라가고, node_modules·.git·venv 등은 자동으로 제외됩니다.</p>
+      </div>
+
+      <div data-pane="git" class="hidden">
+        <label class="f" for="git-url">공개 저장소 주소</label>
+        <input type="url" id="git-url" placeholder="https://github.com/owner/repo">
+        <div class="row">
+          <div><label class="f" for="git-branch">검사할 브랜치 (선택)</label><input type="text" id="git-branch" placeholder="기본 브랜치"></div>
+          <div><label class="f" for="git-base">비교 기준 브랜치 (선택)</label><input type="text" id="git-base" placeholder="예: main"></div>
+        </div>
+        <p class="hint">비교 기준을 입력하면 두 브랜치 사이에 바뀐 파일(PR과 동일)이 자동으로 선택됩니다. github.com · gitlab.com · bitbucket.org 지원.</p>
+        <button class="btn primary block" id="git-go" type="button" style="margin-top:10px">저장소 가져오기</button>
+      </div>
+
+      <div data-pane="paste" class="hidden">
+        <div class="row">
+          <div><label class="f" for="paste-lang">언어</label>
+            <select id="paste-lang">
+              <option value="snippet.py">Python</option>
+              <option value="snippet.js">JavaScript / TypeScript</option>
+              <option value="Snippet.java">Java</option>
+              <option value=".env">설정 파일 (.env)</option>
+              <option value="config.yml">설정 파일 (YAML)</option>
+            </select></div>
+          <div><label class="f" for="paste-name">파일 이름</label><input type="text" id="paste-name" value="snippet.py"></div>
+        </div>
+        <label class="f" for="paste-code">코드</label>
+        <textarea id="paste-code" spellcheck="false" placeholder="검사할 코드를 붙여넣으세요"></textarea>
+        <button class="btn primary block" id="paste-go" type="button" style="margin-top:10px">붙여넣은 코드 바로 검사</button>
+      </div>
+
+      <div data-pane="demo" class="hidden">
+        <p class="hint" style="margin-top:0">시연용 저장소입니다. 의도적으로 취약하게 작성된 코드가 들어 있습니다.</p>
+        <div id="demo-list" class="row" style="margin-top:8px"></div>
+      </div>
+
+      <div class="status" id="src-status"></div>
+      <ul class="sources" id="sources"></ul>
+    </section>
+
+    <!-- 2. 검사 범위 -->
+    <section class="panel" id="scope-panel">
+      <h2><span class="step">2</span>검사 범위</h2>
+      <div id="scope-empty" class="meta">먼저 코드를 가져오세요.</div>
+      <div id="scope" class="hidden">
+        <div class="meta" id="scope-src"></div>
+        <div class="seg" style="margin-top:8px">
+          <button id="mode-full" type="button">전체 검사</button>
+          <button id="mode-sel" type="button">변경된 파일만 (선택적 분석)</button>
+        </div>
+        <div id="sel-wrap" class="hidden">
+          <p class="hint" id="preset-hint"></p>
+          <div class="row" style="margin-top:8px">
+            <input type="text" id="file-filter" placeholder="파일 이름으로 찾기" style="flex:3">
+            <button class="btn" id="sel-all" type="button">모두 선택</button>
+            <button class="btn" id="sel-none" type="button">해제</button>
+          </div>
+          <div class="files" id="files"></div>
+          <div class="meta" id="sel-count" style="margin-top:6px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 실행 -->
+    <section class="panel">
+      <h2><span class="step">3</span>검사 실행</h2>
+      <label class="f" for="failon">배포 차단 기준</label>
+      <select id="failon">
+        <option value="critical">critical 이상이면 차단</option>
+        <option value="high" selected>high 이상이면 차단 (권장)</option>
+        <option value="medium">medium 이상이면 차단</option>
+        <option value="low">low 이상이면 차단</option>
+        <option value="none">차단하지 않음 (리포트만)</option>
+      </select>
+      <label class="check"><input type="checkbox" id="intel" checked> 실시간 위협 정보 반영 (NVD · CISA KEV)</label>
+      <label class="check"><input type="checkbox" id="ai"> AI 수정 코드 제안 (Claude, API 키 필요)</label>
+      <button class="btn primary block" id="run" type="button" style="margin-top:14px">🔍 검사 시작</button>
+      <button class="btn block" id="bench" type="button" style="margin-top:8px">⚡ 선택적 vs 전체 속도 비교</button>
+      <div class="status" id="run-status"></div>
+    </section>
+
+    <section class="panel">
+      <h2>최근 검사</h2>
+      <ul class="hist" id="history"><li class="meta">기록 없음</li></ul>
+    </section>
+  </div>
+
+  <div class="col" id="results">
+    <div class="panel placeholder" id="placeholder">
+      <strong>검사 결과가 여기에 표시됩니다</strong>
+      왼쪽에서 코드를 가져오고 <b>검사 시작</b>을 누르세요. 처음이라면 <b>🧪 데모</b> 탭에서 바로 체험할 수 있습니다.
+    </div>
+
+    <div class="panel gate hidden" id="gate">
+      <div>
+        <div class="verdict" id="verdict"></div>
+        <div class="meta" id="gate-meta"></div>
+      </div>
+      <div class="meta" id="timings"></div>
+    </div>
+
+    <div class="stats hidden" id="stats"></div>
+
+    <div class="panel hidden" id="bench-panel">
+      <h2>⚡ 선택적 분석 효과</h2>
+      <div class="bars" id="bench-bars"></div>
+      <p class="meta" id="bench-meta"></p>
+    </div>
+
+    <div class="panel hidden" id="findings-panel">
+      <div class="toolbar">
+        <h2 style="margin:0" id="findings-title">탐지 결과</h2>
+        <div class="row">
+          <button class="btn" id="copy-md" type="button">PR 코멘트 복사</button>
+          <a class="btn" id="dl-md">Markdown</a>
+          <a class="btn" id="dl-sarif">SARIF</a>
+          <a class="btn" id="dl-json">JSON</a>
+        </div>
+      </div>
+      <div id="findings"></div>
+      <div id="notes" class="meta"></div>
+    </div>
+
+    <div class="panel hidden" id="intel-panel">
+      <h2>🌐 실시간 위협 정보 — 탐지된 취약점 유형 기준</h2>
+      <div class="intel" id="intel-cards"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SEVS = ["critical", "high", "medium", "low"];
+const SCAN_EXT = /\.(py|js|jsx|ts|tsx|mjs|cjs|java|ya?ml|json|properties|xml|ini|cfg|toml|conf|env)$/i;
+const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "target", ".idea", ".vscode", ".pytest_cache", ".mypy_cache", ".tox", ".secscan-cache"]);
+const KIND_ICON = { demo: "🧪", upload: "📁", git: "🔗", snippet: "📝" };
+const CWE_KO = { "CWE-89": "SQL 인젝션", "CWE-79": "XSS", "CWE-22": "경로 조작", "CWE-78": "명령어 인젝션", "CWE-798": "하드코딩 자격증명" };
+
+const state = { sources: [], current: null, selected: new Set(), mode: "full", scan: null, sevFilter: null };
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c != null && c !== false) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+
+async function api(path, opts = {}) {
+  const init = { method: opts.method || (opts.body || opts.form ? "POST" : "GET") };
+  if (opts.form) init.body = opts.form;
+  else if (opts.body) { init.body = JSON.stringify(opts.body); init.headers = { "Content-Type": "application/json" }; }
+  const res = await fetch(path, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).join(", ") : res.statusText);
+  }
+  return data;
+}
+
+function status(id, msg, kind = "") { const s = $(id); s.textContent = msg; s.className = "status " + kind; }
+
+// ---------------- 탭 ----------------
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== b.dataset.tab));
+}));
+
+// ---------------- 소스 목록 ----------------
+async function loadSources(selectId) {
+  state.sources = await api("/api/sources");
+  const ul = $("sources");
+  const mine = state.sources.filter((s) => s.kind !== "demo");
+  ul.replaceChildren(...mine.map((s) => el("li", { class: state.current && state.current.id === s.id ? "on" : "", onclick: () => selectSource(s.id) },
+    el("span", {}, KIND_ICON[s.kind]),
+    el("span", { class: "nm", title: s.name }, s.name),
+    el("span", { class: "ct" }, `${s.file_count}개 파일`),
+    el("button", { class: "btn ghost", title: "삭제", type: "button", onclick: (e) => { e.stopPropagation(); removeSource(s.id); } }, "✕"))));
+  $("demo-list").replaceChildren(...state.sources.filter((s) => s.kind === "demo").map((s) =>
+    el("button", { class: "btn", type: "button", onclick: () => selectSource(s.id) }, `🧪 ${s.name} (${s.file_count}개)`)));
+  if (selectId) await selectSource(selectId);
+}
+
+async function removeSource(id) {
+  await api(`/api/sources/${id}`, { method: "DELETE" });
+  if (state.current && state.current.id === id) { state.current = null; renderScope(); }
+  loadSources();
+}
+
+async function selectSource(id) {
+  state.current = await api(`/api/sources/${id}`);
+  state.selected = new Set(state.current.preset_changed);
+  state.mode = state.current.preset_changed.length ? "selective" : "full";
+  $("file-filter").value = "";
+  renderScope();
+  document.querySelectorAll("#sources li").forEach((li, i) => li.classList.toggle("on", state.sources.filter((s) => s.kind !== "demo")[i]?.id === id));
+}
+
+// ---------------- 검사 범위 ----------------
+function renderScope() {
+  const s = state.current;
+  $("scope-empty").classList.toggle("hidden", !!s);
+  $("scope").classList.toggle("hidden", !s);
+  if (!s) return;
+  const git = s.kind === "git" && s.meta.url ? ` · ${s.meta.url}${s.meta.branch ? " (" + s.meta.branch + ")" : ""}` : "";
+  $("scope-src").textContent = `${KIND_ICON[s.kind]} ${s.name} · 파일 ${s.file_count}개${git}`;
+  $("mode-full").classList.toggle("on", state.mode === "full");
+  $("mode-sel").classList.toggle("on", state.mode === "selective");
+  $("sel-wrap").classList.toggle("hidden", state.mode !== "selective");
+  $("preset-hint").textContent = s.preset_changed.length
+    ? (s.kind === "git" ? `'${s.meta.base}' 대비 바뀐 파일 ${s.preset_changed.length}개가 자동 선택되었습니다.` : `변경 파일 목록(.secscan-changed)에서 ${s.preset_changed.length}개가 자동 선택되었습니다.`)
+    : "이번 변경(PR)에서 바뀐 파일을 체크하세요. 체크한 파일만 검사합니다.";
+  renderFiles();
+}
+$("mode-full").onclick = () => { state.mode = "full"; renderScope(); };
+$("mode-sel").onclick = () => { state.mode = "selective"; renderScope(); };
+
+function filteredFiles() {
+  const q = $("file-filter").value.trim().toLowerCase();
+  return state.current.files.filter((f) => !q || f.toLowerCase().includes(q));
+}
+function renderFiles() {
+  const box = $("files");
+  const files = filteredFiles();
+  const shown = files.slice(0, 1500);
+  box.replaceChildren(...shown.map((f) => {
+    const i = f.lastIndexOf("/");
+    const cb = el("input", { type: "checkbox", checked: state.selected.has(f), onchange: (e) => { e.target.checked ? state.selected.add(f) : state.selected.delete(f); countSel(); } });
+    return el("label", {}, cb, el("span", {}, i >= 0 ? el("span", { class: "dir" }, f.slice(0, i + 1)) : null, f.slice(i + 1)));
+  }));
+  if (files.length > shown.length) box.append(el("div", { class: "meta", style: "padding:6px 8px" }, `외 ${files.length - shown.length}개 — 검색으로 좁혀 보세요.`));
+  if (!files.length) box.append(el("div", { class: "meta", style: "padding:6px 8px" }, "일치하는 파일이 없습니다."));
+  countSel();
+}
+function countSel() { $("sel-count").textContent = `선택 ${state.selected.size}개 / 전체 ${state.current.files.length}개`; }
+$("file-filter").oninput = renderFiles;
+$("sel-all").onclick = () => { filteredFiles().forEach((f) => state.selected.add(f)); renderFiles(); };
+$("sel-none").onclick = () => { filteredFiles().forEach((f) => state.selected.delete(f)); renderFiles(); };
+
+// ---------------- 업로드 ----------------
+function keepPath(p) {
+  const parts = p.split("/");
+  return SCAN_EXT.test(p) || /(^|\/)\.env(\.|$)/.test(p) ? !parts.slice(0, -1).some((d) => SKIP_DIRS.has(d)) : false;
+}
+
+async function uploadEntries(entries, label) {
+  // entries: [{file, path}]
+  const zips = entries.filter((e) => /\.zip$/i.test(e.path));
+  const form = new FormData();
+  if (entries.length === 1 && zips.length === 1) {
+    form.append("files", zips[0].file, zips[0].file.name);
+    form.append("name", label || zips[0].file.name);
+  } else {
+    const keep = entries.filter((e) => keepPath(e.path));
+    if (!keep.length) { status("src-status", "검사할 수 있는 코드 파일이 없습니다.", "err"); return; }
+    keep.forEach((e) => { form.append("files", e.file, e.file.name); form.append("paths", e.path); });
+    form.append("name", label || "업로드");
+    status("src-status", `파일 ${keep.length}개 업로드 중…`);
+  }
+  if (entries.length === 1 && zips.length === 1) status("src-status", "ZIP 업로드 중…");
+  try {
+    const src = await api("/api/sources/upload", { form });
+    status("src-status", `✓ ${src.name} — 파일 ${src.file_count}개를 가져왔습니다.`, "ok");
+    await loadSources(src.id);
+  } catch (e) { status("src-status", "업로드 실패: " + e.message, "err"); }
+}
+
+function fromFileList(list) {
+  return [...list].map((f) => ({ file: f, path: f.webkitRelativePath || f.name }));
+}
+function labelFrom(entries) {
+  const first = entries[0]?.path.split("/");
+  return first && first.length > 1 ? first[0] : "";
+}
+$("btn-folder").onclick = () => $("pick-folder").click();
+$("btn-zip").onclick = () => $("pick-zip").click();
+$("btn-files").onclick = () => $("pick-files").click();
+for (const id of ["pick-folder", "pick-zip", "pick-files"]) {
+  $(id).onchange = (e) => { const ents = fromFileList(e.target.files); if (ents.length) uploadEntries(ents, labelFrom(ents)); e.target.value = ""; };
+}
+
+// 드래그 앤 드롭 (폴더 포함)
+async function readEntry(entry, prefix = "") {
+  if (entry.isFile) return [await new Promise((res, rej) => entry.file((f) => res({ file: f, path: prefix + f.name }), rej))];
+  if (SKIP_DIRS.has(entry.name)) return [];
+  const reader = entry.createReader();
+  const all = [];
+  for (;;) {
+    const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+    if (!batch.length) break;
+    all.push(...batch);
+  }
+  const nested = await Promise.all(all.map((e) => readEntry(e, prefix + entry.name + "/")));
+  return nested.flat();
+}
+const drop = $("drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, () => drop.classList.remove("over")));
+drop.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  const items = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  status("src-status", "파일 목록을 읽는 중…");
+  const ents = items.length ? (await Promise.all(items.map((it) => readEntry(it)))).flat() : fromFileList(e.dataTransfer.files);
+  if (ents.length) uploadEntries(ents, items.length === 1 && items[0].isDirectory ? items[0].name : labelFrom(ents));
+});
+
+// ---------------- Git ----------------
+$("git-go").onclick = async () => {
+  const url = $("git-url").value.trim();
+  if (!url) { status("src-status", "저장소 주소를 입력하세요.", "err"); return; }
+  $("git-go").disabled = true;
+  status("src-status", "저장소를 가져오는 중… (크기에 따라 수십 초)");
+  try {
+    const src = await api("/api/sources/git", { body: { url, branch: $("git-branch").value, base: $("git-base").value } });
+    status("src-status", `✓ ${src.name} — 파일 ${src.file_count}개${src.preset_changed.length ? `, 변경 파일 ${src.preset_changed.length}개` : ""}`, "ok");
+    await loadSources(src.id);
+  } catch (e) { status("src-status", "가져오기 실패: " + e.message, "err"); }
+  finally { $("git-go").disabled = false; }
+};
+
+// ---------------- 붙여넣기 ----------------
+$("paste-lang").onchange = () => { $("paste-name").value = $("paste-lang").value; };
+$("paste-go").onclick = async () => {
+  const code = $("paste-code").value;
+  if (!code.trim()) { status("src-status", "코드를 붙여넣으세요.", "err"); return; }
+  try {
+    const src = await api("/api/sources/snippet", { body: { filename: $("paste-name").value.trim(), code } });
+    status("src-status", `✓ ${src.name}을(를) 가져왔습니다.`, "ok");
+    await loadSources(src.id);
+    state.mode = "full"; renderScope();
+    runScan();
+  } catch (e) { status("src-status", "실패: " + e.message, "err"); }
+};
+
+// ---------------- 검사 ----------------
+function busy(on) { $("run").disabled = on; $("bench").disabled = on; }
+
+async function runScan() {
+  if (!state.current) { status("run-status", "먼저 1단계에서 코드를 가져오세요.", "err"); return; }
+  const selective = state.mode === "selective";
+  if (selective && !state.selected.size) { status("run-status", "변경된 파일을 1개 이상 선택하거나 '전체 검사'를 고르세요.", "err"); return; }
+  busy(true);
+  status("run-status", $("intel").checked ? "검사 중… (위협 정보 첫 조회는 30~60초 걸릴 수 있습니다)" : "검사 중…");
+  try {
+    const data = await api("/api/scan", { body: {
+      source_id: state.current.id,
+      changed_files: selective ? [...state.selected] : null,
+      fail_on: $("failon").value, intel: $("intel").checked, ai: $("ai").checked,
+    } });
+    state.sevFilter = null;
+    renderScan(data);
+    status("run-status", "");
+    loadHistory();
+  } catch (e) { status("run-status", "검사 실패: " + e.message, "err"); }
+  finally { busy(false); }
+}
+$("run").onclick = runScan;
+
+$("bench").onclick = async () => {
+  if (!state.current) { status("run-status", "먼저 코드를 가져오세요.", "err"); return; }
+  if (!state.selected.size) { status("run-status", "속도 비교를 하려면 2단계에서 '변경된 파일만'을 고르고 파일을 선택하세요.", "err"); return; }
+  busy(true); status("run-status", "속도 측정 중… (각 3회)");
+  try {
+    renderBench(await api("/api/bench", { body: { source_id: state.current.id, changed_files: [...state.selected], repeat: 3 } }));
+    status("run-status", "");
+  } catch (e) { status("run-status", "측정 실패: " + e.message, "err"); }
+  finally { busy(false); }
+};
+
+function show(id, on = true) { $(id).classList.toggle("hidden", !on); }
+
+function renderScan(d) {
+  state.scan = d;
+  show("placeholder", false);
+  const gate = $("gate");
+  show("gate");
+  gate.classList.toggle("pass", d.gate.passed);
+  gate.classList.toggle("fail", !d.gate.passed);
+  $("verdict").textContent = d.gate.passed
+    ? (d.findings.length ? "✅ 배포 가능 — 차단 기준 미만의 이슈만 있습니다" : "✅ 배포 가능 — 탐지된 취약점이 없습니다")
+    : `⛔ 배포 차단 — ${d.gate.fail_on} 이상 ${d.gate.blocking_count}건`;
+  $("gate-meta").textContent = `${d.target} · ${d.mode === "selective" ? "선택적 분석" : "전체 검사"} · 파일 ${d.files_scanned}개 · ${d.elapsed_ms.toFixed(0)} ms`;
+  $("timings").textContent = Object.entries(d.timings_ms).map(([k, v]) => `${({ collect: "수집", match: "탐지", threat_intel: "위협정보", ai: "AI" })[k] || k} ${v.toFixed(0)}ms`).join(" · ");
+
+  show("stats");
+  $("stats").replaceChildren(...SEVS.map((s) => el("button", { type: "button", class: "stat" + (state.sevFilter === s ? " on" : ""), title: "클릭하면 이 심각도만 보기",
+    onclick: () => { state.sevFilter = state.sevFilter === s ? null : s; renderScan(d); } },
+    el("div", { class: `n sev-${s}` }, d.counts[s]), el("div", { class: "l" }, s))));
+
+  show("findings-panel");
+  for (const f of ["md", "sarif", "json"]) {
+    $(`dl-${f}`).href = `/api/scans/${d.scan_id}/report?format=${f}`;
+  }
+  const list = state.sevFilter ? d.findings.filter((f) => f.severity === state.sevFilter) : d.findings;
+  $("findings-title").textContent = `탐지 결과 ${list.length}건${state.sevFilter ? ` (${state.sevFilter}만)` : ""}`;
+  const box = $("findings");
+  if (!list.length) {
+    box.replaceChildren(el("div", { class: "placeholder", style: "padding:24px" }, d.findings.length ? "이 심각도의 결과가 없습니다." : "🎉 탐지된 취약점이 없습니다."));
+  } else {
+    const tbody = el("tbody");
+    list.forEach((f) => {
+      const detail = el("tr", { class: "detail hidden" }, el("td", { colspan: "4" },
+        el("pre", {}, f.snippet),
+        f.escalation_reason ? el("div", { class: "esc" }, `⬆ 실시간 위협 정보로 심각도 상향 (${f.base_severity} → ${f.severity}): ${f.escalation_reason}`) : null,
+        el("div", { class: "meta" }, f.remediation_source === "ai" ? "🤖 AI 수정 제안" : "📘 수정 방법", ` · 룰 ${f.rule_id}`),
+        el("div", { class: "remed" }, f.remediation)));
+      tbody.append(
+        el("tr", { class: "finding", onclick: () => detail.classList.toggle("hidden") },
+          el("td", {}, el("span", { class: `badge sev-${f.severity}` }, f.severity + (f.escalation_reason ? " ⬆" : ""))),
+          el("td", {}, f.cwe, el("div", { class: "meta" }, CWE_KO[f.cwe] || "")),
+          el("td", { class: "loc" }, `${f.file}:${f.line}`),
+          el("td", {}, f.message)),
+        detail);
+    });
+    box.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "심각도"), el("th", {}, "유형"), el("th", {}, "위치"), el("th", {}, "내용 (클릭하면 수정 방법)"))), tbody));
+  }
+  $("notes").replaceChildren(...d.notes.map((n) => el("div", {}, "참고: " + n)));
+
+  const intel = Object.values(d.threat_intel || {});
+  show("intel-panel", intel.length > 0);
+  $("intel-cards").replaceChildren(...intel.map((t) => el("div", { class: "card" },
+    el("h3", {}, `${t.cwe} ${CWE_KO[t.cwe] || ""} `, el("span", { class: "meta" }, `[${t.source}]`)),
+    el("div", {}, `최근 ${t.window_days}일 새 CVE ${t.recent_cve_count}건`, t.avg_cvss != null ? ` · 평균 CVSS ${t.avg_cvss} (최대 ${t.max_cvss})` : ""),
+    el("div", {}, `실제 악용(KEV) 누적 ${t.kev_total}건 · 최근 180일 ${t.kev_recent}건`),
+    t.top_cves.length ? el("div", { class: "meta" }, "주요 CVE: ", ...t.top_cves.slice(0, 3).flatMap((c, i) => [i ? ", " : "", el("a", { href: c.url, target: "_blank", rel: "noopener" }, c.id), c.kev ? " (KEV)" : ""])) : null)));
+}
+
+$("copy-md").onclick = async () => {
+  if (!state.scan) return;
+  try { await navigator.clipboard.writeText(state.scan.markdown); $("copy-md").textContent = "✓ 복사됨"; }
+  catch { $("copy-md").textContent = "복사 실패"; }
+  setTimeout(() => { $("copy-md").textContent = "PR 코멘트 복사"; }, 1500);
+};
+
+function renderBench(r) {
+  show("placeholder", false);
+  show("bench-panel");
+  const max = Math.max(r.full.median_ms, r.selective.median_ms) || 1;
+  const bar = (label, v, cls) => el("div", { class: "bar" }, el("span", {}, label),
+    el("div", { class: "track" }, el("div", { class: `fill ${cls}`, style: `width:${Math.max((v / max) * 100, 1)}%` })),
+    el("span", {}, `${v.toFixed(1)} ms`));
+  $("bench-bars").replaceChildren(bar(`전체 (${r.full.files})`, r.full.median_ms, "full"), bar(`선택 (${r.selective.files})`, r.selective.median_ms, ""));
+  $("bench-meta").textContent = `${r.speedup}배 빠름 (시간 ${r.time_reduction_pct}% 절감) · 이번 변경과 무관한 알림 ${r.noise_filtered}건 제외 · 선택한 파일의 결과는 전체 검사와 ${r.consistent ? "동일" : "다름"} · ${r.repeat}회 중앙값`;
+}
+
+async function loadHistory() {
+  const items = await api("/api/scans");
+  if (!items.length) return;
+  $("history").replaceChildren(...items.slice(0, 10).map((h) => el("li", { onclick: async () => { state.sevFilter = null; renderScan(await api(`/api/scans/${h.scan_id}`)); } },
+    h.gate.passed ? "✅ " : "⛔ ", `${h.target} · ${h.mode === "selective" ? "선택" : "전체"} · `,
+    ...SEVS.flatMap((s, i) => [i ? "/" : "", el("span", { class: `sev-${s}` }, h.counts[s])]),
+    el("span", { class: "meta" }, ` · ${h.elapsed_ms.toFixed(0)}ms`))));
+}
+
+loadSources().catch((e) => status("src-status", "목록을 불러오지 못했습니다: " + e.message, "err"));
+loadHistory().catch(() => {});
+</script>
+</body>
+</html>

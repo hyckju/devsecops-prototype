@@ -1,0 +1,168 @@
+# DevSecOps 보안 파이프라인 — GitHub Actions 컴포지트 액션 (A안: 러너 안에서 백엔드를 띄워 검사)
+#
+# 대상 저장소 워크플로에서:
+#   - uses: <OWNER>/devsecops-prototype@main
+#     with:
+#       fail-on: none            # 리포트만 (기본). high 로 바꾸면 high 이상에서 job 실패
+#       nvd-api-key: ${{ secrets.NVD_API_KEY }}
+name: DevSecOps Security Pipeline
+description: Clone → Security Scan (Semgrep + NVD CVE) → Report, PR 코멘트와 차단 게이트
+author: Team Suhodang
+
+inputs:
+  cwe-ids:
+    description: 검사할 CWE (쉼표 구분). CWE-89,CWE-79,CWE-22,CWE-918,CWE-78,CWE-798
+    default: CWE-89,CWE-79,CWE-22,CWE-918,CWE-78,CWE-798
+  cve-fields:
+    description: 리포트에 표시할 CVE 정보 1~4개 (cve_id,cwe,cvss_score,description,kev_listed,cpe_list)
+    default: cve_id,cwe,cvss_score,description
+  fail-on:
+    description: 이 심각도 이상 취약점이 있으면 job 실패 (none | critical | high | medium | low)
+    default: none
+  repo-url:
+    description: 검사할 저장소 URL (기본 현재 저장소)
+    default: ""
+  ref:
+    description: 검사할 커밋/브랜치 (기본 PR head SHA, 아니면 현재 커밋)
+    default: ""
+  nvd-api-key:
+    description: NVD API 키 (권장 — 없으면 NVD 호출 한도 30초당 5회)
+    default: ""
+  anthropic-api-key:
+    description: Claude API 키 (선택 — 있으면 AI 수정 제안 생성)
+    default: ""
+  github-token:
+    description: 비공개 저장소 clone 및 PR 코멘트 작성용 토큰
+    default: ${{ github.token }}
+  comment:
+    description: PR에 결과 코멘트를 작성/갱신할지
+    default: "true"
+  timeout-seconds:
+    description: 파이프라인 최대 대기 시간(초)
+    default: "1800"
+  python-version:
+    description: 백엔드 실행 파이썬 버전
+    default: "3.12"
+
+outputs:
+  exit-code:
+    description: 0 통과 · 1 차단 · 2 파이프라인 실패/오류
+    value: ${{ steps.scan.outputs.exit-code }}
+  report-path:
+    description: PR 코멘트용 Markdown 파일 경로
+    value: ${{ steps.scan.outputs.report-path }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/pip
+        key: devsecops-pip-${{ runner.os }}-py${{ inputs.python-version }}-v1
+
+    - name: 백엔드 의존성 설치 (semgrep 포함)
+      shell: bash
+      run: python -m pip install -q -r "$GITHUB_ACTION_PATH/backend/requirements.txt"
+
+    - name: 비공개 저장소 clone 인증 설정
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.github-token }}
+      run: |
+        if [ -n "$TOKEN" ]; then
+          # actions/checkout 과 같은 방식: URL에 토큰을 넣지 않고 헤더로 전달 (오류 메시지에 토큰이 남지 않음)
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          git config --global "http.https://github.com/.extraheader" "AUTHORIZATION: basic $auth"
+        fi
+
+    - name: 백엔드 서버 시작
+      shell: bash
+      env:
+        DATABASE_URL: sqlite+aiosqlite:///${{ runner.temp }}/devsecops.db
+        NVD_API_KEY: ${{ inputs.nvd-api-key }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        PYTHONUTF8: "1"
+      run: |
+        nohup python -m uvicorn app.main:app --app-dir "$GITHUB_ACTION_PATH/backend" \
+          --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/devsecops-server.log" 2>&1 &
+        echo $! > "$RUNNER_TEMP/devsecops-server.pid"
+
+    - name: 보안 파이프라인 실행
+      id: scan
+      shell: bash
+      env:
+        INPUT_REPO_URL: ${{ inputs.repo-url }}
+        INPUT_REF: ${{ inputs.ref }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        CWE_IDS: ${{ inputs.cwe-ids }}
+        CVE_FIELDS: ${{ inputs.cve-fields }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        TIMEOUT: ${{ inputs.timeout-seconds }}
+      run: |
+        repo_url="${INPUT_REPO_URL:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY}"
+        ref="${INPUT_REF:-${PR_HEAD_SHA:-$GITHUB_SHA}}"
+        out="$RUNNER_TEMP/devsecops"
+        mkdir -p "$out"
+        set +e
+        python "$GITHUB_ACTION_PATH/backend/scripts/ci_scan.py" \
+          --repo-url "$repo_url" --ref "$ref" \
+          --cwe "$CWE_IDS" --fields "$CVE_FIELDS" --fail-on "$FAIL_ON" --timeout "$TIMEOUT" \
+          --out-md "$out/report.md" --out-json "$out/result.json"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "report-path=$out/report.md" >> "$GITHUB_OUTPUT"
+
+    - name: PR 코멘트 작성/갱신
+      if: always() && inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      continue-on-error: true # 포크 PR은 토큰이 읽기 전용이라 실패할 수 있음 → Job Summary/아티팩트로 확인
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPORT: ${{ steps.scan.outputs.report-path }}
+      run: |
+        [ -f "$REPORT" ] || { echo "리포트 파일이 없습니다."; exit 0; }
+        marker='<!-- devsecops-pipeline-report -->'
+        comment_id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+          --jq ".[] | select(.body | contains(\"$marker\")) | .id" | tail -n 1)
+        if [ -n "$comment_id" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F "body=@$REPORT" > /dev/null
+          echo "기존 코멘트를 갱신했습니다 ($comment_id)."
+        else
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$REPORT" > /dev/null
+          echo "새 코멘트를 작성했습니다."
+        fi
+
+    - name: 서버 종료 및 로그 정리
+      if: always()
+      shell: bash
+      run: |
+        if [ -f "$RUNNER_TEMP/devsecops-server.pid" ]; then kill "$(cat "$RUNNER_TEMP/devsecops-server.pid")" 2>/dev/null || true; fi
+        mkdir -p "$RUNNER_TEMP/devsecops"
+        cp "$RUNNER_TEMP/devsecops-server.log" "$RUNNER_TEMP/devsecops/" 2>/dev/null || true
+        git config --global --unset-all "http.https://github.com/.extraheader" || true
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: devsecops-report-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/devsecops/
+        if-no-files-found: ignore
+
+    - name: 보안 게이트
+      if: always()
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        case "$CODE" in
+          0) echo "보안 게이트 통과" ;;
+          1) echo "::error::차단 기준 이상의 취약점이 발견되었습니다 (PR 코멘트/Job Summary 참고)"; exit 1 ;;
+          *) echo "::error::보안 파이프라인 실행에 실패했습니다 (exit=$CODE). 아티팩트의 devsecops-server.log 를 확인하세요."; exit 1 ;;
+        esac

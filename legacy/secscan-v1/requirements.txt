@@ -1,0 +1,8 @@
+# 스캐너 코어(CLI, CI 게이트)는 표준 라이브러리만 사용 — 아래는 대시보드/AI/테스트용
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+anthropic>=1.8
+# dev
+pytest>=8.0
+httpx>=0.27

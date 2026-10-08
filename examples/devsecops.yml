@@ -1,0 +1,29 @@
+# 대상 저장소에 .github/workflows/devsecops.yml 로 복사해서 사용
+# <OWNER> 를 이 프로토타입 저장소를 올린 GitHub 계정/조직으로 바꾸세요.
+name: DevSecOps Security Pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  pull-requests: write # PR 코멘트 작성
+
+concurrency:
+  group: devsecops-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: <OWNER>/devsecops-prototype@main
+        with:
+          cwe-ids: CWE-89,CWE-79,CWE-22,CWE-918,CWE-78,CWE-798
+          cve-fields: cve_id,cwe,cvss_score,kev_listed
+          fail-on: none # 리포트만. 실증 후 high 등으로 강화 → 브랜치 보호 규칙에서 이 job을 필수로 지정하면 머지 차단
+          nvd-api-key: ${{ secrets.NVD_API_KEY }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

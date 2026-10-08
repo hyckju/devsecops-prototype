@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevSecOps 보안 파이프라인</title>
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --text: #1c2330; --muted: #5d6778; --border: #dde2ea; --hover: #eef1f6;
+  --accent: #2f5bd3; --accent-soft: #e8eefc; --accent-text: #ffffff;
+  --crit: #c62828; --high: #d9600f; --med: #a07800; --low: #2f7ab8; --info: #6b7280; --ok: #1f8a4c;
+  --crit-soft: #fdecec; --ok-soft: #e8f6ee; --warn-soft: #fff6e0; --code-bg: #f0f2f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10141a; --panel: #181e27; --text: #e4e8ef; --muted: #98a2b3; --border: #2b3340; --hover: #202834;
+    --accent: #7393f2; --accent-soft: #1f2a44; --accent-text: #0d1117;
+    --crit: #ff6b6b; --high: #ff9a4d; --med: #e6c34d; --low: #6fb3ea; --info: #9aa3b2; --ok: #4fc47f;
+    --crit-soft: #3a1d20; --ok-soft: #173024; --warn-soft: #3a3016; --code-bg: #222935;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+header { padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 17px; }
+header p { margin: 0; color: var(--muted); font-size: 13px; }
+header a { margin-left: auto; font-size: 13px; }
+main { display: grid; grid-template-columns: minmax(330px, 400px) 1fr; gap: 16px; padding: 16px 24px; max-width: 1500px; margin: 0 auto; align-items: start; }
+@media (max-width: 960px) { main { grid-template-columns: 1fr; padding: 16px; } }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.panel h2 { margin: 0 0 12px; font-size: 14px; }
+label.f { display: block; font-weight: 600; font-size: 12px; color: var(--muted); margin: 12px 0 6px; }
+input[type=url], input[type=number], select { width: 100%; padding: 8px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.chip { border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 12px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.chip:hover { color: var(--text); border-color: var(--accent); }
+.checks { display: grid; grid-template-columns: 1fr; gap: 2px; }
+.checks label { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.checks label:hover { background: var(--hover); }
+.checks label.disabled { opacity: .45; cursor: not-allowed; }
+.checks .code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); margin-left: auto; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: var(--panel); color: var(--text); text-decoration: none; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.btn.block { width: 100%; }
+.btn:disabled { opacity: .5; cursor: wait; }
+.status { font-size: 13px; margin-top: 10px; min-height: 1em; }
+.status.err { color: var(--crit); white-space: pre-wrap; }
+.hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+.hist { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow-y: auto; }
+.hist li { padding: 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; display: flex; gap: 8px; align-items: center; }
+.hist li:hover { background: var(--hover); }
+.hist li.on { border-color: var(--accent); background: var(--accent-soft); }
+.hist .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.hist .t { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; border: 1px solid currentColor; white-space: nowrap; }
+.st-success { color: var(--ok); } .st-failed { color: var(--crit); } .st-running, .st-pending { color: var(--accent); } .st-skipped { color: var(--muted); }
+.sev-critical { color: var(--crit); } .sev-high { color: var(--high); } .sev-medium { color: var(--med); } .sev-low { color: var(--low); } .sev-info { color: var(--info); }
+.placeholder { color: var(--muted); text-align: center; padding: 56px 16px; }
+.placeholder strong { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+.headline { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+.headline h2 { margin: 0; font-size: 16px; word-break: break-all; }
+.meta { color: var(--muted); font-size: 13px; }
+.steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+@media (max-width: 1100px) { .steps { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 520px) { .steps { grid-template-columns: repeat(2, 1fr); } }
+.steps li { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; background: var(--bg); }
+.steps li .n { font-weight: 700; font-size: 13px; color: var(--text); }
+.steps li.success { border-color: var(--ok); } .steps li.failed { border-color: var(--crit); background: var(--crit-soft); }
+.steps li.running { border-color: var(--accent); background: var(--accent-soft); }
+.steps li.skipped { opacity: .7; }
+.steps .s { margin-top: 2px; font-weight: 600; }
+.steps .d { color: var(--muted); }
+.stepErr { margin-top: 10px; background: var(--crit-soft); border-radius: 6px; padding: 8px 10px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+@media (max-width: 600px) { .stats { grid-template-columns: repeat(3, 1fr); } }
+.stat { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+.stat .n { font-size: 24px; font-weight: 700; }
+.stat .l { font-size: 12px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+td.mono, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+tr.v { cursor: pointer; } tr.v:hover td { background: var(--hover); }
+tr.detail td { background: var(--bg); }
+pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; margin: 6px 0; white-space: pre-wrap; word-break: break-word; }
+pre.report { max-height: 520px; overflow: auto; white-space: pre; }
+.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; align-items: end; }
+.filters label { font-size: 12px; color: var(--muted); font-weight: 600; display: flex; flex-direction: column; gap: 4px; }
+.filters label.inline { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 8px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.toolbar h2 { margin: 0; }
+.note { background: var(--warn-soft); border-radius: 6px; padding: 8px 10px; font-size: 12px; color: var(--text); margin-bottom: 10px; }
+a { color: var(--accent); }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔒 DevSecOps 보안 파이프라인</h1>
+  <p>GitHub 저장소 → Clone · Install · Test · Security Scan(Semgrep + NVD) · Build · Report</p>
+  <a href="/docs" target="_blank" rel="noopener">API 문서 (/docs)</a>
+</header>
+<main>
+  <div class="col">
+    <section class="panel">
+      <h2>새 파이프라인 실행</h2>
+      <label class="f" for="url">GitHub 저장소 주소</label>
+      <input type="url" id="url" placeholder="https://github.com/owner/repo" autocomplete="off">
+      <div class="chips">
+        <span class="meta" style="font-size:12px">예시:</span>
+        <button class="chip" type="button" data-url="https://github.com/we45/Vulnerable-Flask-App">we45/Vulnerable-Flask-App (취약 예제)</button>
+      </div>
+
+      <label class="f">검사할 취약점 (CWE)</label>
+      <div class="checks" id="cwes"></div>
+
+      <label class="f">리포트에 표시할 CVE 정보 <span id="field-count"></span></label>
+      <div class="checks" id="fields"></div>
+
+      <button class="btn primary block" id="start" type="button" style="margin-top:14px">▶ 파이프라인 시작</button>
+      <div class="status" id="start-status"></div>
+    </section>
+
+    <section class="panel">
+      <h2>실행 기록</h2>
+      <ul class="hist" id="history"><li class="meta">기록 없음</li></ul>
+    </section>
+  </div>
+
+  <div class="col">
+    <div class="panel placeholder" id="placeholder">
+      <strong>파이프라인 결과가 여기에 표시됩니다</strong>
+      왼쪽에 GitHub 저장소 주소를 넣고 <b>파이프라인 시작</b>을 누르세요. 처음이라면 예시 저장소를 눌러 보세요.
+    </div>
+
+    <section class="panel hidden" id="detail">
+      <div class="headline">
+        <div>
+          <h2 id="d-title"></h2>
+          <div class="meta" id="d-meta"></div>
+        </div>
+        <span class="badge" id="d-status"></span>
+      </div>
+      <ol class="steps" id="d-steps"></ol>
+      <div class="stepErr hidden" id="d-error"></div>
+    </section>
+
+    <div class="stats hidden" id="stats"></div>
+
+    <section class="panel hidden" id="coverage-panel">
+      <h2>CWE별 검사 결과</h2>
+      <table><thead><tr><th>CWE</th><th>취약점 유형</th><th>결과</th><th>소요 (NVD+Semgrep+AI)</th></tr></thead><tbody id="coverage"></tbody></table>
+    </section>
+
+    <section class="panel hidden" id="vuln-panel">
+      <div class="toolbar"><h2 id="vuln-title">취약점</h2></div>
+      <div class="note">심각도는 원본 설계대로 <b>같은 CWE의 최근 NVD CVE</b> 중 하나를 연결해 그 CVSS 점수로 정합니다. 연결된 CVE는 이 코드 자체의 CVE가 아니라 <b>동일 유형의 최근 사례</b>입니다.</div>
+      <div class="filters">
+        <label>심각도<select id="f-sev"><option value="">전체</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>info</option></select></label>
+        <label>CWE<select id="f-cwe"><option value="">전체</option></select></label>
+        <label>최소 CVSS<input type="number" id="f-cvss" min="0" max="10" step="0.1" placeholder="0~10"></label>
+        <label>정렬<select id="f-sort"><option value="severity">심각도</option><option value="cvss_score">CVSS 점수</option></select></label>
+        <label>방향<select id="f-order"><option value="desc">높은 순</option><option value="asc">낮은 순</option></select></label>
+        <label class="inline"><input type="checkbox" id="f-kev"> KEV만</label>
+      </div>
+      <div id="vulns"></div>
+    </section>
+
+    <section class="panel hidden" id="report-panel">
+      <div class="toolbar">
+        <h2>보안 리포트</h2>
+        <div style="display:flex;gap:6px">
+          <button class="btn" id="copy-report" type="button">복사</button>
+          <button class="btn" id="dl-report" type="button">다운로드 (.txt)</button>
+        </div>
+      </div>
+      <pre class="report" id="report"></pre>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const API = "/api/v1";
+
+// 원본 CLI(scripts/scan.py)와 같은 항목·기본값
+const CWES = [
+  ["CWE-89", "SQL Injection", true, ""],
+  ["CWE-79", "XSS (크로스 사이트 스크립팅)", true, ""],
+  ["CWE-22", "Path Traversal (경로 조작)", false, "Java 전용 룰"],
+  ["CWE-918", "SSRF (서버 요청 위조)", false, "Java 전용 룰"],
+  ["CWE-78", "Command Injection (명령어 인젝션)", false, ""],
+  ["CWE-798", "하드코딩 API 키 / 자격증명", false, ""],
+];
+const FIELDS = [
+  ["cve_id", "CVE ID + NVD 링크", true],
+  ["cwe", "CWE 분류 + MITRE 링크", true],
+  ["cvss_score", "CVSS 심각도 점수", true],
+  ["description", "취약점 설명 (Description)", true],
+  ["kev_listed", "CISA KEV 등재 여부", false],
+  ["cpe_list", "영향받는 제품 (CPE)", false],
+];
+const CWE_LABEL = Object.fromEntries(CWES.map(([id, l]) => [id, l]));
+const STEP_LABEL = { clone: "저장소 가져오기", install: "의존성 설치", test: "테스트", security_scan: "보안 검사", build: "빌드", report: "리포트 생성" };
+const STEP_ORDER = ["clone", "install", "test", "security_scan", "build", "report"];
+const STATUS_KO = { pending: "대기", running: "진행 중", success: "완료", failed: "실패", cancelled: "취소", skipped: "건너뜀" };
+const SEVS = ["critical", "high", "medium", "low", "info"];
+
+const state = { current: null, pollTimer: null, projects: {}, reportMeta: null };
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c != null && c !== false) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+async function api(path, body) {
+  const res = await fetch(API + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => `${x.loc?.slice(-1)[0] ?? ""} ${x.msg}`).join(", ") : res.statusText);
+  }
+  return data;
+}
+const fmtTime = (s) => s ? new Date(s.endsWith("Z") || s.includes("+") ? s : s + "Z").toLocaleString("ko-KR", { hour12: false }) : "-";
+const secs = (a, b) => (a && b) ? ((new Date(b) - new Date(a)) / 1000) : null;
+const fmtSecs = (s) => s == null ? "" : s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${s.toFixed(s < 10 ? 1 : 0)}초`;
+
+// ---------------- 입력 폼 ----------------
+$("cwes").replaceChildren(...CWES.map(([id, label, on, note]) => el("label", {},
+  el("input", { type: "checkbox", value: id, checked: on }), label, note ? el("span", { class: "meta", style: "font-size:11px" }, `(${note})`) : null, el("span", { class: "code" }, id))));
+$("fields").replaceChildren(...FIELDS.map(([id, label, on]) => el("label", {},
+  el("input", { type: "checkbox", value: id, checked: on, onchange: syncFields }), label)));
+function syncFields() {
+  const boxes = [...$("fields").querySelectorAll("input")];
+  const n = boxes.filter((b) => b.checked).length;
+  boxes.forEach((b) => { b.disabled = !b.checked && n >= 4; b.parentElement.classList.toggle("disabled", b.disabled); });
+  $("field-count").textContent = `(${n}/4, 1~4개)`;
+}
+syncFields();
+document.querySelectorAll(".chip[data-url]").forEach((c) => c.addEventListener("click", () => { $("url").value = c.dataset.url; }));
+
+$("start").onclick = async () => {
+  const url = $("url").value.trim();
+  const cwes = [...$("cwes").querySelectorAll("input:checked")].map((b) => b.value);
+  const fields = [...$("fields").querySelectorAll("input:checked")].map((b) => b.value);
+  const st = $("start-status");
+  st.className = "status err";
+  if (!/^https?:\/\/.+/.test(url)) { st.textContent = "GitHub 저장소 주소를 입력하세요. 예) https://github.com/owner/repo"; return; }
+  if (!cwes.length) { st.textContent = "검사할 취약점을 1개 이상 선택하세요."; return; }
+  if (!fields.length) { st.textContent = "CVE 표시 항목을 1개 이상 선택하세요."; return; }
+  $("start").disabled = true; st.className = "status"; st.textContent = "파이프라인을 만드는 중…";
+  try {
+    const p = await api("/pipelines/", { github_url: url, selected_cwe_ids: cwes, selected_cve_fields: fields });
+    st.textContent = "";
+    await loadHistory();
+    openPipeline(p.id);
+  } catch (e) { st.className = "status err"; st.textContent = "시작 실패: " + e.message; }
+  finally { $("start").disabled = false; }
+};
+
+// ---------------- 기록 ----------------
+async function loadHistory() {
+  const [pipes, projects] = await Promise.all([api("/pipelines/"), api("/projects/")]);
+  state.projects = Object.fromEntries(projects.map((p) => [p.id, p]));
+  pipes.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+  const ul = $("history");
+  if (!pipes.length) { ul.replaceChildren(el("li", { class: "meta" }, "기록 없음")); return pipes; }
+  ul.replaceChildren(...pipes.slice(0, 50).map((p) => {
+    const proj = state.projects[p.project_id];
+    return el("li", { class: state.current === p.id ? "on" : "", "data-id": p.id, onclick: () => openPipeline(p.id) },
+      el("span", { class: `badge st-${p.status}` }, STATUS_KO[p.status] || p.status),
+      el("span", { class: "nm", title: proj?.github_url || "" }, proj ? proj.name : p.project_id.slice(0, 8)),
+      el("span", { class: "t" }, fmtTime(p.created_at)));
+  }));
+  return pipes;
+}
+
+// ---------------- 상세 ----------------
+function stopPoll() { if (state.pollTimer) { clearTimeout(state.pollTimer); state.pollTimer = null; } }
+
+async function openPipeline(id) {
+  stopPoll();
+  state.current = id;
+  state.reportMeta = null;
+  document.querySelectorAll("#history li").forEach((li) => li.classList.toggle("on", li.dataset.id === id));
+  ["stats", "coverage-panel", "vuln-panel", "report-panel"].forEach((x) => $(x).classList.add("hidden"));
+  await refresh();
+}
+
+async function refresh() {
+  const id = state.current;
+  let p;
+  try { p = await api(`/pipelines/${id}`); } catch (e) { $("start-status").className = "status err"; $("start-status").textContent = e.message; return; }
+  if (state.current !== id) return;
+  renderPipeline(p);
+  const active = p.status === "pending" || p.status === "running";
+  if (active) { state.pollTimer = setTimeout(refresh, 2000); }
+  else { loadHistory(); if (p.status === "success" || (p.steps || []).some((s) => s.type === "security_scan" && s.status === "success")) loadVulns(); }
+}
+
+function renderPipeline(p) {
+  $("placeholder").classList.add("hidden");
+  $("detail").classList.remove("hidden");
+  const proj = state.projects[p.project_id];
+  const title = $("d-title");
+  title.replaceChildren(proj ? el("a", { href: proj.github_url, target: "_blank", rel: "noopener" }, proj.github_url) : "파이프라인");
+  const parts = [`ID ${p.id.slice(0, 8)}`];
+  if (p.branch) parts.push(`브랜치 ${p.branch}`);
+  if (p.commit_sha) parts.push(`커밋 ${p.commit_sha.slice(0, 7)}`);
+  if (proj?.language) parts.push(`언어 ${proj.language}`);
+  parts.push(`시작 ${fmtTime(p.started_at || p.created_at)}`);
+  const total = secs(p.started_at, p.finished_at);
+  if (total != null) parts.push(`총 ${fmtSecs(total)}`);
+  $("d-meta").textContent = parts.join(" · ");
+  const badge = $("d-status");
+  badge.className = `badge st-${p.status}`;
+  badge.textContent = STATUS_KO[p.status] || p.status;
+
+  const steps = p.steps || [];
+  const byType = Object.fromEntries(steps.map((s) => [s.type, s]));
+  const runningIdx = (p.status === "running" || p.status === "pending") ? steps.filter((s) => STEP_ORDER.includes(s.type)).length : -1;
+  $("d-steps").replaceChildren(...STEP_ORDER.map((t, i) => {
+    const s = byType[t];
+    let cls = "pending", label = "대기", d = "";
+    if (s) { cls = s.status; label = STATUS_KO[s.status] || s.status; d = fmtSecs(secs(s.started_at, s.finished_at)); }
+    else if (i === runningIdx) { cls = "running"; label = "진행 중…"; }
+    else if (p.status === "failed") { label = "-"; }
+    const title = s ? (s.error || s.log || "") : "";
+    return el("li", { class: cls, title }, el("div", { class: "n" }, `${i + 1}. ${STEP_LABEL[t]}`), el("div", { class: `s st-${cls}` }, label), d ? el("div", { class: "d" }, d) : null);
+  }));
+  const failed = steps.filter((s) => s.status === "failed");
+  const err = $("d-error");
+  if (failed.length) { err.classList.remove("hidden"); err.textContent = failed.map((s) => `[${STEP_LABEL[s.type] || s.type}] ${s.error || s.log}`).join("\n"); }
+  else err.classList.add("hidden");
+
+  const report = byType.report;
+  if (report && report.metadata) {
+    state.reportMeta = report.metadata;
+    renderSummary(report.metadata.summary);
+    renderCoverage(report.metadata, byType.security_scan);
+    $("report-panel").classList.remove("hidden");
+    $("report").textContent = report.metadata.report_text || "";
+  }
+}
+
+function renderSummary(sum) {
+  if (!sum) return;
+  $("stats").classList.remove("hidden");
+  $("stats").replaceChildren(...SEVS.map((s) => el("div", { class: "stat" }, el("div", { class: `n sev-${s}` }, sum[s] ?? 0), el("div", { class: "l" }, s))));
+}
+
+function renderCoverage(meta, scanStep) {
+  const cwes = meta.selected_cwe_ids || [];
+  if (!cwes.length) return;
+  $("coverage-panel").classList.remove("hidden");
+  const counts = {};
+  const errors = meta.cwe_scan_errors || {}, na = meta.cwe_not_applicable || {}, times = meta.cwe_scan_times || {};
+  (scanStep?.metadata?.vulnerabilities || []).forEach((v) => { const c = (v.detected_cwe || v.cwe || "").toUpperCase(); counts[c] = (counts[c] || 0) + 1; });
+  $("coverage").replaceChildren(...cwes.map((c) => {
+    let res;
+    if (na[c]) res = el("span", { class: "meta" }, "해당 없음 — Java 파일이 없어 검사하지 않음");
+    else if (errors[c]) res = el("span", { class: "sev-critical", title: errors[c] }, "검사 실패 (마우스를 올리면 원인)");
+    else if (counts[c]) res = el("b", { class: "sev-high" }, `${counts[c]}건 탐지`);
+    else res = el("span", { class: "st-success" }, "탐지 안 됨");
+    return el("tr", {}, el("td", { class: "mono" }, c), el("td", {}, CWE_LABEL[c] || c), el("td", {}, res), el("td", {}, fmtSecs(times[c])));
+  }));
+  const sel = $("f-cwe");
+  const cur = sel.value;
+  sel.replaceChildren(el("option", { value: "" }, "전체"), ...cwes.map((c) => el("option", { value: c }, c)));
+  sel.value = cwes.includes(cur) ? cur : "";
+}
+
+// ---------------- 취약점 (원본 필터 API 사용) ----------------
+function relPath(p) {
+  if (!p) return "";
+  const m = p.replace(/\\/g, "/").match(/pipeline_[0-9a-f]{8}_[^/]+\/[^/]+\/(.*)$/);
+  return m ? m[1] : p;
+}
+async function loadVulns() {
+  const id = state.current;
+  const q = new URLSearchParams({ sort_by: $("f-sort").value, sort_order: $("f-order").value });
+  if ($("f-sev").value) q.set("severity", $("f-sev").value);
+  if ($("f-cwe").value) q.set("cwe_id", $("f-cwe").value);
+  if ($("f-cvss").value !== "") q.set("min_cvss", $("f-cvss").value);
+  if ($("f-kev").checked) q.set("kev_only", "true");
+  let vulns;
+  try { vulns = await api(`/pipelines/${id}/vulnerabilities?${q}`); } catch (e) { $("vulns").replaceChildren(el("div", { class: "status err" }, e.message)); return; }
+  if (state.current !== id) return;
+  $("vuln-panel").classList.remove("hidden");
+  $("vuln-title").textContent = `취약점 ${vulns.length}건`;
+  const fields = new Set(state.reportMeta?.selected_cve_fields || ["cve_id", "cwe", "cvss_score", "description"]);
+  const cols = [["심각도"], ["내용"], ["위치"]];
+  if (fields.has("cwe")) cols.push(["CWE"]);
+  if (fields.has("cve_id")) cols.push(["관련 CVE"]);
+  if (fields.has("cvss_score")) cols.push(["CVSS"]);
+  if (fields.has("kev_listed")) cols.push(["KEV"]);
+  if (!vulns.length) { $("vulns").replaceChildren(el("div", { class: "placeholder", style: "padding:24px" }, "조건에 맞는 취약점이 없습니다.")); return; }
+  const tbody = el("tbody");
+  vulns.forEach((v) => {
+    const cwe = v.detected_cwe || (v.cwe || "").split(":")[0];
+    const cells = [
+      el("td", {}, el("span", { class: `badge sev-${v.severity}` }, v.severity)),
+      el("td", {}, v.title, el("div", { class: "meta mono" }, (v.rule_id || "").split(".").slice(-1)[0])),
+      el("td", { class: "mono" }, `${relPath(v.file_path)}${v.line_number ? ":" + v.line_number : ""}`),
+    ];
+    if (fields.has("cwe")) cells.push(el("td", { class: "mono" }, v.mitre_link ? el("a", { href: v.mitre_link, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, cwe) : cwe || "-"));
+    if (fields.has("cve_id")) cells.push(el("td", { class: "mono" }, v.nvd_link ? el("a", { href: v.nvd_link, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, v.cve_id) : "-"));
+    if (fields.has("cvss_score")) cells.push(el("td", {}, v.cvss_score != null ? `${v.cvss_score.toFixed(1)}${v.cvss_version ? " (v" + v.cvss_version + ")" : ""}` : "-"));
+    if (fields.has("kev_listed")) cells.push(el("td", {}, v.kev_listed ? el("span", { class: "badge sev-critical" }, "KEV") : "-"));
+    const detail = el("tr", { class: "detail hidden" }, el("td", { colspan: String(cols.length) },
+      v.code_snippet ? el("pre", {}, v.code_snippet) : null,
+      fields.has("description") && v.cve_description ? el("div", {}, el("b", {}, "관련 CVE 설명: "), v.cve_description) : null,
+      fields.has("cpe_list") ? el("div", { style: "margin-top:4px" }, el("b", {}, "영향받는 제품(CPE): "),
+        v.cpe_list && v.cpe_list.length ? el("span", { class: "mono" }, v.cpe_list.slice(0, 5).join(", ")) : el("span", { class: "meta" }, "NVD에 등록된 정보 없음")) : null,
+      el("div", { style: "margin-top:6px" }, el("b", {}, "🤖 AI 수정 제안: "), v.suggestion || el("span", { class: "meta" }, "없음 (ANTHROPIC_API_KEY를 설정하면 생성됩니다)"))));
+    tbody.append(el("tr", { class: "v", onclick: () => detail.classList.toggle("hidden") }, cells), detail);
+  });
+  $("vulns").replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, cols.map(([c]) => el("th", {}, c)))), tbody),
+    el("p", { class: "meta" }, "행을 누르면 코드, CVE 설명, AI 수정 제안이 펼쳐집니다."));
+}
+["f-sev", "f-cwe", "f-sort", "f-order", "f-kev"].forEach((id) => $(id).addEventListener("change", loadVulns));
+$("f-cvss").addEventListener("change", loadVulns);
+
+// ---------------- 리포트 ----------------
+$("copy-report").onclick = async () => {
+  try { await navigator.clipboard.writeText($("report").textContent); $("copy-report").textContent = "✓ 복사됨"; }
+  catch { $("copy-report").textContent = "복사 실패"; }
+  setTimeout(() => { $("copy-report").textContent = "복사"; }, 1500);
+};
+$("dl-report").onclick = () => {
+  const blob = new Blob([$("report").textContent], { type: "text/plain;charset=utf-8" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: `security-report-${state.current.slice(0, 8)}.txt` });
+  document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
+};
+
+loadHistory().then((pipes) => {
+  const running = pipes && pipes.find((p) => p.status === "running" || p.status === "pending");
+  if (running) openPipeline(running.id);
+}).catch((e) => { $("start-status").className = "status err"; $("start-status").textContent = "서버에 연결하지 못했습니다: " + e.message; });
+</script>
+</body>
+</html>
