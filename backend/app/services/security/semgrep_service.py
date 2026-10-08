@@ -248,8 +248,15 @@ class SemgrepService:
             raw_output = self._runner.run(repo_path, rules=rules)
             raw_errors: list[dict] = raw_output.get("errors", [])
             if _has_semgrep_auth_or_config_error(raw_errors):
+                # 원인 파악이 가능하도록 semgrep이 보고한 오류 내용을 함께 남긴다.
+                details = "; ".join(
+                    str(e.get("message") or e.get("type") or e)[:300]
+                    for e in raw_errors
+                    if _has_semgrep_auth_or_config_error([e])
+                )[:1000]
                 raise RuntimeError(
                     "Semgrep auth/config/runtime error detected. Check semgrep login and runner environment."
+                    + (f" Details: {details}" if details else "")
                 )
             return self._parser.parse(raw_output)
 

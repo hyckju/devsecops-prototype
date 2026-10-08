@@ -189,6 +189,9 @@ class SemgrepRunner:
             raw_text = (proc.stdout or "").strip()
             if not raw_text:
                 msg = f"semgrep produced no stdout output for path: {repo_path}"
+                stderr_tail = (proc.stderr or "").strip()[-500:]
+                if stderr_tail:
+                    msg += f" (exit={proc.returncode}, stderr: {stderr_tail})"
                 logger.warning(msg)
                 return _error_result("scan_error", msg)
 
