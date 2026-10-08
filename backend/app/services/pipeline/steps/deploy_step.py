@@ -68,4 +68,4 @@ class DeployStep:
             )
         except DeployError as exc:
             return result(StepStatus.FAILED, error=str(exc))
-        return result(StepStatus.SUCCESS, log=log, metadata={"url": dep.url, "port": dep.port, "entry": dep.entry, "key": dep.key})
+        return result(StepStatus.SUCCESS, log=log, metadata={"url": dep.url, "open_url": dep.open_url, "port": dep.port, "entry": dep.entry, "key": dep.key})

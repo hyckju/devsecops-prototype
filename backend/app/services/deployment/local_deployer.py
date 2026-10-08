@@ -69,6 +69,7 @@ class Deployment:
     release_dir: str
     entry: str
     started_at: str
+    open_url: str = ""  # 브라우저로 열 주소 (FastAPI는 루트(/) 라우트가 없을 수 있어 /docs)
 
 
 # ── 경로·레지스트리 ─────────────────────────────────────────────────────
@@ -280,6 +281,7 @@ def deploy(repo_path: str, github_url: str, pipeline_id: str, commit_sha: str | 
             key=key, github_url=github_url, pipeline_id=pipeline_id, commit_sha=commit_sha,
             port=port, pid=proc.pid, url=url, release_dir=str(release), entry=entry.target,
             started_at=datetime.now(tz=timezone.utc).isoformat(),
+            open_url=f"{url}/docs" if entry.kind == "asgi" else f"{url}/",
         )
         data = _load()
         previous = data.get(key)

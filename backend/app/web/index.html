@@ -289,7 +289,7 @@ async function loadDeployments() {
   ul.replaceChildren(...deps.map((d) => el("li", {},
     el("span", { class: `badge st-${d.running ? "success" : "failed"}` }, d.running ? "실행 중" : "중지됨"),
     el("span", { class: "nm", title: d.github_url }, d.key.replace("__", "/")),
-    d.running ? el("a", { href: d.url, target: "_blank", rel: "noopener" }, `:${d.port}`) : null,
+    d.running ? el("a", { href: d.open_url || d.url, target: "_blank", rel: "noopener" }, `:${d.port}`) : null,
     el("button", { class: "btn", type: "button", onclick: async () => {
       if (!confirm(`${d.key.replace("__", "/")} 배포를 중지할까요?`)) return;
       await fetch(`${API}/deployments/${encodeURIComponent(d.key)}`, { method: "DELETE" });
@@ -376,7 +376,7 @@ function renderPipeline(p) {
   const dep = byType.deploy, box = $("d-deployed");
   if (dep && dep.status === "success" && dep.metadata?.url) {
     box.classList.remove("hidden");
-    box.replaceChildren("🚀 배포됨: ", el("a", { href: dep.metadata.url, target: "_blank", rel: "noopener" }, dep.metadata.url),
+    box.replaceChildren("🚀 배포됨: ", el("a", { href: dep.metadata.open_url || dep.metadata.url, target: "_blank", rel: "noopener" }, dep.metadata.open_url || dep.metadata.url),
       el("span", { class: "meta" }, `  (${dep.metadata.entry})`));
   } else box.classList.add("hidden");
 
