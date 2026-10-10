@@ -69,7 +69,7 @@ class Deployment:
     release_dir: str
     entry: str
     started_at: str
-    open_url: str = ""  # 브라우저로 열 주소 (FastAPI는 루트(/) 라우트가 없을 수 있어 /docs)
+    open_url: str = ""  # 브라우저로 열 주소: 루트(/)에 화면이 있으면 /, 없는 FastAPI 앱은 /docs
 
 
 # ── 경로·레지스트리 ─────────────────────────────────────────────────────
@@ -165,6 +165,15 @@ def is_listening(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _root_has_page(url: str) -> bool:
+    """루트(/)가 200으로 응답하면 화면이 있는 앱으로 본다."""
+    try:
+        with urllib.request.urlopen(f"{url}/", timeout=2) as resp:  # noqa: S310 — 127.0.0.1 고정
+            return resp.status == 200
+    except (urllib.error.URLError, OSError):
+        return False
 
 
 def _http_ok(url: str) -> bool:
@@ -281,7 +290,7 @@ def deploy(repo_path: str, github_url: str, pipeline_id: str, commit_sha: str | 
             key=key, github_url=github_url, pipeline_id=pipeline_id, commit_sha=commit_sha,
             port=port, pid=proc.pid, url=url, release_dir=str(release), entry=entry.target,
             started_at=datetime.now(tz=timezone.utc).isoformat(),
-            open_url=f"{url}/docs" if entry.kind == "asgi" else f"{url}/",
+            open_url=f"{url}/" if entry.kind == "wsgi" or _root_has_page(url) else f"{url}/docs",
         )
         data = _load()
         previous = data.get(key)
